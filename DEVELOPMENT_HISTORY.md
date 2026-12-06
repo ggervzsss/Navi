@@ -1,5 +1,7 @@
 # Building Navi 0.2.0
 
+Verified 2026-12-06 17:18 Asia/Manila (UTC+08:00).
+
 Development record for December 6, 2026, from the original request through the first full MVP handoff on the Infinix X670.
 
 ## Original prompt
@@ -44,7 +46,9 @@ Wireless ADB was used to install builds, exercise gestures, inspect the foregrou
 
 [Debug APK](app/build/outputs/apk/debug/app-debug.apk) · [Build, install, and test instructions](README.md)
 
-## December 6, 2026 — Side-by-side debug and release installs
+## Side-by-side debug and release installs
+
+Verified 2026-12-06 18:36 Asia/Manila (UTC+08:00).
 
 ### Development prompts
 
