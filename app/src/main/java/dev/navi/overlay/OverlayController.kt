@@ -24,11 +24,13 @@ internal class OverlayController(
     private val shortcuts: AppShortcuts,
     private val navigate: (Command) -> Unit,
     private val save: (Position) -> Unit,
-    private val hide: () -> Unit
+    private val hide: () -> Unit,
+    private val screenshot: () -> Unit
 ) {
     private val size = context.resources.getDimensionPixelSize(R.dimen.button_size)
     private val attachmentReach = context.dp(24)
     private var button: NaviButton? = null
+    private var fan: FanMenu? = null
     private var panel: ControlsPanel? = null
     private var favorites: List<Favorite> = emptyList()
     private var position = Position()
@@ -101,7 +103,9 @@ internal class OverlayController(
             val next = if (commit && bounds != null) bounds.snapped(buttonParams.x, buttonParams.y,
                 dragX, ViewConfiguration.get(context).scaledTouchSlop) else position
             finishPlacement(next)
-        }, toggleTuck = { finishPlacement(position.copy(tucked = !position.tucked)) })
+        }, toggleTuck = { finishPlacement(position.copy(tucked = !position.tucked)) },
+            aim = { x, y -> fan?.aim(x, y) }, releaseHeld = { fan?.release(it) },
+            cancelHeld = { if (fan != null) dismissMenu(true) }, hideButton = hide)
         view.reduceMotion = reduceMotion
         view.edgeAttachment = if (saved.right) 1f else -1f
         view.dock(saved.tucked, false)
@@ -117,7 +121,7 @@ internal class OverlayController(
     private fun finishPlacement(next: Position) {
         val view = button ?: return
         settle?.cancel()
-        if (next.tucked && panel != null) dismissMenu(false)
+        if (next.tucked) dismissMenu(false)
         if (next != position) {
             position = next
             save(next)
@@ -151,18 +155,52 @@ internal class OverlayController(
     }
 
     private fun openMenu() {
-        if (panel != null || button == null) return
-        val scroll = ControlsPanel(context, shortcuts, { favorites }, { dismissMenu(true) }, hide) {
+        val anchor = button ?: return
+        if (fan != null) return
+        dismissMenu(false)
+        val menu = FanMenu(context, anchor, position.right, ::selectAction) { dismissMenu(true) }
+        wm.addView(menu, params(-1, -1, true).apply { title = "Navi controls" })
+        fan = menu
+        if (anchor.motionAllowed) {
+            menu.alpha = .5f
+            menu.animate().alpha(1f).setDuration(100).start()
+        }
+        menu.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        bindBack(menu)
+    }
+
+    private fun selectAction(action: FanAction) {
+        dismissMenu(false)
+        val page = action.page
+        if (page == null) {
+            val anchor = button ?: return
+            // Let SurfaceFlinger present the unobstructed app before asking Android to capture it.
+            anchor.visibility = View.INVISIBLE
+            anchor.postOnAnimation {
+                anchor.postOnAnimation {
+                    if (button === anchor) {
+                        // Queue restoration first so even an unavailable action restores the button.
+                        anchor.postDelayed({ anchor.visibility = View.VISIBLE }, 800)
+                        screenshot()
+                    }
+                }
+            }
+            return
+        }
+        val controls = ControlsPanel(context, shortcuts, { favorites }, page, { dismissMenu(true) }, ::openMenu) {
             panel?.let { wm.updateViewLayout(it, panelParams(it)) }
         }
-        wm.addView(scroll, panelParams(scroll))
+        wm.addView(controls, panelParams(controls))
+        panel = controls
         if (button?.motionAllowed == true) {
-            scroll.alpha = .75f
-            scroll.translationX = context.dp(if (position.right) 6 else -6).toFloat()
-            scroll.animate().alpha(1f).translationX(0f).setDuration(130).start()
+            controls.translationY = context.dp(8).toFloat()
+            controls.animate().translationY(0f).setDuration(130).start()
         }
-        panel = scroll
-        if (Build.VERSION.SDK_INT >= 33) scroll.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+        bindBack(controls)
+    }
+
+    private fun bindBack(view: View) {
+        if (Build.VERSION.SDK_INT >= 33) view.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_DEFAULT) { dismissMenu(true) }
     }
 
@@ -174,13 +212,14 @@ internal class OverlayController(
             View.MeasureSpec.makeMeasureSpec((area.y - 2 * margin).coerceAtLeast(1), View.MeasureSpec.AT_MOST))
         return params(width, scroll.measuredHeight, true).apply {
             title = "Navi controls"
-            val inward = if (position.right) buttonParams.x - width - margin else buttonParams.x + size + margin
-            x = inward.coerceIn(margin, maxOf(margin, area.x - width - margin))
-            y = (buttonParams.y + size - height).coerceIn(margin, maxOf(margin, area.y - height - margin))
+            x = (area.x - width) / 2
+            y = maxOf(margin, area.y - height - context.dp(24))
         }
     }
 
     private fun dismissMenu(restoreFocus: Boolean) {
+        fan?.let { wm.removeViewImmediate(it) }
+        fan = null
         panel?.let { wm.removeViewImmediate(it) }
         panel = null
         if (restoreFocus) button?.apply {

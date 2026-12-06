@@ -153,3 +153,36 @@ The user clarified which part of the reference to adopt.
 The active button now rests flush with the nearest physical edge. A slim glass backing joins the existing round lens to the edge and fades as the button moves inward. The silver particles keep drifting while attached, and the lens keeps its touch pulse. An outward drag still tucks the button further. Placement tests cover attachment on both sides, halfway through detachment, and in the middle of the screen.
 
 On the Infinix, the debug build passed left and right attachment, tuck and restore, rotation, and a pause mid-drag. Frame comparison confirmed particle motion inside the lens while the button rested at the right edge. Single-tap Back, double-tap Recents, and the long-press menu worked from the edge. The original button position and rotation settings were restored. Both APKs built, all 13 unit tests passed, and lint reported 0 errors and 14 existing warnings. Physical verification covered the debug variant on this phone.
+
+## Radial controls menu and screenshot capture
+
+Build verified 2026-12-06 23:16 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+The attached sketch showed four options arranged around the floating button on the right edge.
+
+> Let's implement a new feature where, instead of displaying a tray when long-pressing the floating icon, a radial or side-mounted menu appears beside it, similar to the design I sketched in the attached image.
+>
+> The user should be able to drag their finger toward an option to activate its corresponding functionality. The menu should include the following options:
+>
+> - Volume control
+> - Brightness control
+> - Favorite apps
+> - Screenshot (new feature)
+>
+> The existing behaviors for volume, brightness, and favorite apps should be preserved.
+>
+> Additionally, when selecting volume, brightness, or favorite apps, their respective control panels should appear at the lower center of the screen for easier thumb accessibility.
+>
+> Please ensure the new interaction feels intuitive, responsive, and consistent with Navi's Glassmorphism design language.
+
+### Implementation and verification
+
+Long-pressing the floating button opens four glass controls in an arc facing inward from either edge. Sliding over an icon highlights it, displays its label, and gives haptic feedback. Lifting selects the highlighted control. Lifting in place leaves the menu open for tapping, and sliding away before lifting cancels the selection.
+
+Media volume, brightness, and favorite apps open in panels at the lower center of the screen. Each panel has an **All controls** action to reopen the fan. For **Screenshot**, Navi dismisses the menu and briefly hides the floating button while Android captures the screen.
+
+On the Infinix X670 running Android 13, the debug build passed drag selection from both edges, tap selection, cancellation, and Back dismissal. The three panels opened at the lower center. Volume adjustment, brightness permission and adaptive-mode handling, launching a saved favorite, and TalkBack focus return passed. Inspection of the saved screenshot confirmed that it showed the underlying setup screen without Navi’s overlay. The phone’s settings and button position were restored, and the test favorite and screenshot were removed.
+
+All 15 unit tests and both on-device instrumentation tests passed. Android lint reported 0 errors and 14 existing warnings.

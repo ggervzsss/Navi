@@ -14,16 +14,16 @@ import dev.navi.actions.*
 import dev.navi.preferences.Favorite
 import dev.navi.setup.SetupActivity
 
+internal enum class ControlPage(val title: String) { Media("Media volume"), Brightness("Brightness"), Favorites("Favorite apps") }
+
 /** A small focusable window. System Back and Close always dismiss the entire panel. */
 internal class ControlsPanel(
     context: Context, private val shortcuts: AppShortcuts, private val favorites: () -> List<Favorite>,
-    private val close: () -> Unit, private val hide: () -> Unit, private val resize: () -> Unit
+    private val page: ControlPage, private val close: () -> Unit, private val allControls: () -> Unit, private val resize: () -> Unit
 ) : ScrollView(context) {
-    private enum class Page(val title: String) { Main("Navi controls"), Media("Media volume"), Brightness("Brightness"), Favorites("Favorite apps") }
     private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val volume = MediaVolume(context)
     private val brightness = DisplayBrightness(context)
-    private var page = Page.Main
     private var refreshLevel: (() -> Unit)? = null
     private val tick = object : Runnable {
         override fun run() {
@@ -38,7 +38,7 @@ internal class ControlsPanel(
         addView(body)
         setBackgroundResource(R.drawable.glass_panel)
         clipToOutline = true
-        render(Page.Main)
+        render()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -47,17 +47,16 @@ internal class ControlsPanel(
         return true
     }
 
-    fun favoritesChanged() { if (page == Page.Favorites) render(page) }
+    fun favoritesChanged() { if (page == ControlPage.Favorites) render() }
 
-    private fun render(next: Page) {
-        page = next
+    private fun render() {
         removeCallbacks(tick)
         refreshLevel = null
         body.removeAllViews()
         scrollTo(0, 0)
-        accessibilityPaneTitle = next.title
+        accessibilityPaneTitle = page.title
         val title = TextView(context).apply {
-            text = next.title
+            text = page.title
             textSize = 22f
             setTextColor(context.getColor(R.color.ink))
             setTypeface(typeface, Typeface.BOLD)
@@ -74,18 +73,12 @@ internal class ControlsPanel(
         }
         header.addView(closeIcon, context.dp(48), context.dp(48))
         body.addView(header)
-        when (next) {
-            Page.Main -> {
-                row("Media volume", R.drawable.volume) { render(Page.Media) }
-                row("Brightness", R.drawable.brightness) { render(Page.Brightness) }
-                row("Favorite apps", R.drawable.favorite) { render(Page.Favorites) }
-                row("Hide button", R.drawable.hide, hide)
-            }
-            Page.Media -> mediaPage()
-            Page.Brightness -> brightnessPage()
-            Page.Favorites -> favoritesPage()
+        when (page) {
+            ControlPage.Media -> mediaPage()
+            ControlPage.Brightness -> brightnessPage()
+            ControlPage.Favorites -> favoritesPage()
         }
-        if (next != Page.Main) row("All controls", R.drawable.back) { render(Page.Main) }
+        row("All controls", R.drawable.back, allControls)
         if (isAttachedToWindow) {
             resize()
             closeIcon.requestFocus()
@@ -182,7 +175,7 @@ internal class ControlsPanel(
         for (favorite in saved) row(favorite.label) {
             val failure = shortcuts.launch(favorite)
             if (failure == null) close() else {
-                render(Page.Favorites)
+                render()
                 val detail = message("")
                 body.removeView(detail)
                 body.addView(detail, 1)
@@ -201,6 +194,11 @@ internal class ControlsPanel(
             close()
         } catch (_: ActivityNotFoundException) { feedback("This settings page is unavailable on this device.") }
           catch (_: SecurityException) { feedback("Android could not open this page. Open it from Settings.") }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (refreshLevel != null) postDelayed(tick, 750)
     }
 
     override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }

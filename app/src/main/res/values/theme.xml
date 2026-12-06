@@ -4,7 +4,8 @@
         <item name="android:windowBackground">@color/paper</item>
         <item name="android:colorAccent">@color/primary</item>
     </style>
-    <string name="service_description">Shows Navi’s movable button and runs Back or Recent apps when you ask. Navi does not read screen content or collect activity from other apps.</string>
+    <string name="service_description">Shows Navi’s movable button and runs navigation and screenshot actions when you ask. Navi does not read screen content or collect activity from other apps.</string>
+    <item name="action_hide" type="id"/>
     <item name="action_recents" type="id"/>
     <item name="action_tuck" type="id"/>
     <item name="action_menu" type="id"/>
