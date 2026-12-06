@@ -1,32 +1,62 @@
 package dev.navi.overlay
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
+import android.database.ContentObserver
+import android.graphics.Canvas
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
 import dev.navi.R
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
-internal fun rounded(color: Int, radius: Float) = GradientDrawable().apply {
-    setColor(color)
-    cornerRadius = radius
-}
 
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class NaviButton(context: Context, private val command: (Command) -> Unit,
-    private val startMove: () -> Unit = {}, move: (Float, Float) -> Unit = { _, _ -> },
-    finishMove: (Boolean) -> Unit = {}) : ImageButton(context) {
+    private val startMove: () -> Unit = {}, private val move: (Float, Float) -> Unit = { _, _ -> },
+    private val finishMove: (Boolean) -> Unit = {}, private val toggleTuck: (() -> Unit)? = null) : ImageButton(context) {
     private val main = Handler(Looper.getMainLooper())
     private val config = ViewConfiguration.get(context)
+    private val art = ParticleGlass()
+    var reduceMotion = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) { morph?.end(); pulseStart = -1000 }
+            invalidate()
+        }
+    val motionAllowed get() = !reduceMotion && ValueAnimator.areAnimatorsEnabled()
+    private var tucked = false
+    internal var edgeAttachment = 0f
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+    private var amount = 0f
+    private var morph: ValueAnimator? = null
+    private var pulseStart = -1000L
+    private val epoch = SystemClock.uptimeMillis()
+    private val animationSettings = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) {
+            if (!motionAllowed) morph?.end()
+            invalidate()
+        }
+    }
+    private var restoring = false
+    private var restoreDrag = false
+    private var rawDownX = 0f
+    private var rawDownY = 0f
     private val input = GestureInterpreter(object : Deadlines {
         override fun schedule(at: Long, action: () -> Unit): () -> Unit {
             val runnable = Runnable(action)
@@ -40,49 +70,111 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
     init {
         contentDescription = "Navi button"
         isFocusable = true
-        setImageResource(R.drawable.mark)
-        imageTintList = ColorStateList.valueOf(context.getColor(R.color.on_primary))
-        val pad = context.dp(8)
-        setPadding(pad, pad, pad, pad)
-        val fill = rounded(context.getColor(R.color.primary), context.dp(40).toFloat()).apply {
-            setStroke(context.dp(2), context.getColor(R.color.accent))
+        background = null
+        stateListAnimator = null
+        setOnClickListener { cancelInput(); if (tucked) toggleTuck?.invoke() else command(Command.Back) }
+    }
+
+    fun dock(value: Boolean, animate: Boolean) {
+        tucked = value
+        contentDescription = if (value) "Tucked Navi button" else "Navi button"
+        val target = if (value) 1f else 0f
+        morph?.cancel()
+        if (animate && motionAllowed && target != amount) {
+            morph = ValueAnimator.ofFloat(amount, target).apply {
+                duration = 190
+                addUpdateListener { amount = it.animatedValue as Float; invalidate() }
+                start()
+            }
+        } else { amount = target; invalidate() }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (toggleTuck != null) systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val now = SystemClock.uptimeMillis()
+        val active = motionAllowed
+        val pulse = if (active) (1f - (now - pulseStart) / 300f).coerceIn(0f, 1f) else 0f
+        art.draw(canvas, width, height, amount, edgeAttachment, if (active) (now - epoch) / 1000f else 0f,
+            pulse, isFocused && !isInTouchMode)
+        if (active && isShown && windowVisibility == VISIBLE && amount < 1f) {
+            if (pulse > 0) postInvalidateOnAnimation() else postInvalidateDelayed(50)
         }
-        background = RippleDrawable(ColorStateList.valueOf(0x558899ff), fill, null)
-        setOnClickListener { cancelInput(); command(Command.Back) }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val x = event.rawX
+        val y = event.rawY
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 requestUnbufferedDispatch(event)
-                isPressed = true
-                drawableHotspotChanged(event.x, event.y)
+                pulseStart = SystemClock.uptimeMillis()
+                invalidate()
                 startMove()
-                input.down(event.rawX, event.rawY, event.eventTime)
+                restoring = tucked
+                if (restoring) {
+                    rawDownX = x; rawDownY = y
+                    restoreDrag = false
+                    dock(false, true)
+                } else input.down(x, y, event.eventTime)
             }
-            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) input.motion(event.rawX, event.rawY)
-            MotionEvent.ACTION_UP -> { isPressed = false; input.up(event.rawX, event.rawY, event.eventTime) }
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (restoring) {
+                val dx = x - rawDownX
+                val dy = y - rawDownY
+                if (hypot(dx, dy) > config.scaledTouchSlop) restoreDrag = true
+                if (restoreDrag) move(dx, dy)
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    restoring = false
+                    if (restoreDrag) finishMove(true) else toggleTuck?.invoke()
+                }
+            } else if (event.actionMasked == MotionEvent.ACTION_UP) input.up(x, y, event.eventTime)
+            else if (event.pointerCount == 1) input.motion(x, y)
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelInput()
         }
         return true
     }
 
-    fun cancelInput() { isPressed = false; input.cancel() }
-    override fun onDetachedFromWindow() { cancelInput(); super.onDetachedFromWindow() }
+    fun cancelInput() {
+        input.cancel()
+        if (restoring) { restoring = false; finishMove(false) }
+    }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        context.contentResolver.registerContentObserver(
+            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationSettings)
+    }
+
+    override fun onDetachedFromWindow() {
+        context.contentResolver.unregisterContentObserver(animationSettings)
+        cancelInput()
+        morph?.cancel()
+        super.onDetachedFromWindow()
+    }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "Back"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_recents, "Recent apps"))
-        info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_menu, "Open menu"))
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,
+            if (tucked) "Restore button" else "Back"))
+        if (!tucked) {
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_recents, "Recent apps"))
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_menu, "Open menu"))
+            if (toggleTuck != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_tuck, "Tuck to edge"))
+        }
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (action == R.id.action_tuck && !tucked && toggleTuck != null) {
+            cancelInput(); toggleTuck.invoke(); return true
+        }
         val selected = when (action) {
             R.id.action_recents -> Command.Recents
             R.id.action_menu -> Command.OpenMenu
             else -> return super.performAccessibilityAction(action, arguments)
         }
+        if (tucked) return false
         cancelInput()
         command(selected)
         return true

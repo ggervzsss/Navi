@@ -19,6 +19,36 @@ class NavigationTest {
         assertEquals(Position(false, 0f), landscape.snapped(12, -20))
         assertTrue(Travel(0,0,0,0).snapped(0,0).fraction.isFinite())
     }
+    @Test fun outwardDragTucksAtPhysicalEdgesAndInteriorReleaseOnlySnaps() {
+        val bounds = Travel(0, 12, 300, 612)
+        val left = bounds.snapped(0, 312, -60f, 8)
+        val right = bounds.snapped(300, 312, 60f, 8)
+        assertEquals(Position(false, .5f, tucked = true), left)
+        assertEquals(Position(true, .5f, tucked = true), right)
+        assertEquals(0, bounds.x(left))
+        assertEquals(300, bounds.x(right))
+        assertEquals(0, bounds.x(bounds.snapped(25, 312, -60f, 8)))
+        assertEquals(300, bounds.x(bounds.snapped(300, 312, 3f, 8)))
+        assertFalse(bounds.snapped(0, 312, 35f, 8).tucked)
+    }
+
+    @Test fun attachmentTracksDistanceFromEachPhysicalEdge() {
+        val bounds = Travel(0, 12, 300, 612)
+        assertEquals(-1f, bounds.attachment(0, 24), 0f)
+        assertEquals(-.5f, bounds.attachment(12, 24), 0f)
+        assertEquals(0f, bounds.attachment(150, 24), 0f)
+        assertEquals(.5f, bounds.attachment(288, 24), 0f)
+        assertEquals(1f, bounds.attachment(300, 24), 0f)
+    }
+
+    @Test fun tuckAndMotionAreIndependentOfVisibility() {
+        val prefs = mutablePreferencesOf(Keys.tucked to true, Keys.reduceMotion to true, Keys.shown to false)
+        val state = prefs.toSettings()
+        assertTrue(state.position.tucked)
+        assertTrue(state.reduceMotion)
+        assertFalse(state.showButton)
+    }
+
     @Test fun preferencesPreservePauseEdgeAndNormalizedFraction() {
         assertEquals(UserSettings(), emptyPreferences().toSettings())
         val settings = mutablePreferencesOf(Keys.shown to false, Keys.consent to true, Keys.right to false, Keys.fraction to 1.4f)

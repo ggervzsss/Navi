@@ -1,5 +1,7 @@
 package dev.navi.overlay
 
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Point
@@ -25,12 +27,15 @@ internal class OverlayController(
     private val hide: () -> Unit
 ) {
     private val size = context.resources.getDimensionPixelSize(R.dimen.button_size)
+    private val attachmentReach = context.dp(24)
     private var button: NaviButton? = null
     private var panel: ControlsPanel? = null
     private var favorites: List<Favorite> = emptyList()
     private var position = Position()
     private var downX = 0
     private var downY = 0
+    private var dragX = 0f
+    private var settle: ValueAnimator? = null
     private var dragBounds: Travel? = null
     private val buttonParams = params(size, size, false).apply { title = "Navi button" }
 
@@ -57,56 +62,88 @@ internal class OverlayController(
 
     private fun travel(): Travel {
         val area = usableSize()
-        val edge = context.dp(10)
         val top = context.dp(12)
-        return Travel(edge, top, maxOf(edge, area.x - size - edge), maxOf(top, area.y - size - top))
+        return Travel(0, top, maxOf(0, area.x - size), maxOf(top, area.y - size - top))
     }
 
-    fun show(saved: Position, savedFavorites: List<Favorite>) {
+    fun show(saved: Position, savedFavorites: List<Favorite>, reduceMotion: Boolean) {
         if (favorites != savedFavorites) {
             favorites = savedFavorites
             panel?.favoritesChanged()
         }
+        button?.reduceMotion = reduceMotion
+        if (reduceMotion) settle?.end()
         if (button != null && saved == position) return
         position = saved
-        val view = button ?: NaviButton(context, { action ->
+        val existing = button
+        if (existing != null) {
+            existing.dock(saved.tucked, false)
+            place()
+            return
+        }
+        val view = NaviButton(context, { action ->
             if (action == Command.OpenMenu) openMenu() else navigate(action)
-        }, {
+        }, startMove = {
             downX = buttonParams.x
             downY = buttonParams.y
-        }, { dx, dy ->
-            val bounds = dragBounds ?: travel().also { dragBounds = it }
-            moveButtonTo(
-                (downX + dx.roundToInt()).coerceIn(bounds.minX, bounds.maxX),
-                (downY + dy.roundToInt()).coerceIn(bounds.minY, bounds.maxY)
-            )
-        }, { commit ->
+        }, move = { dx, dy ->
+            val bounds = dragBounds ?: travel().also {
+                dismissMenu(false)
+                settle?.cancel()
+                dragBounds = it
+            }
+            dragX = dx
+            moveButtonTo((downX + dx.roundToInt()).coerceIn(bounds.minX, bounds.maxX),
+                (downY + dy.roundToInt()).coerceIn(bounds.minY, bounds.maxY), bounds)
+        }, finishMove = { commit ->
+            val bounds = dragBounds
             dragBounds = null
-            if (commit) {
-                position = travel().snapped(buttonParams.x, buttonParams.y)
-                save(position)
-            }
-            place()
-        })
-        if (button == null) {
-            place()
-            wm.addView(view, buttonParams)
-            button = view
-            view.setOnApplyWindowInsetsListener { v, insets ->
-                if (dragBounds == null) v.post { if (button === v) place() }
-                insets
-            }
-        } else place()
+            val next = if (commit && bounds != null) bounds.snapped(buttonParams.x, buttonParams.y,
+                dragX, ViewConfiguration.get(context).scaledTouchSlop) else position
+            finishPlacement(next)
+        }, toggleTuck = { finishPlacement(position.copy(tucked = !position.tucked)) })
+        view.reduceMotion = reduceMotion
+        view.edgeAttachment = if (saved.right) 1f else -1f
+        view.dock(saved.tucked, false)
+        place()
+        wm.addView(view, buttonParams)
+        button = view
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            if (dragBounds == null) v.post { if (button === v) place() }
+            insets
+        }
+    }
+
+    private fun finishPlacement(next: Position) {
+        val view = button ?: return
+        settle?.cancel()
+        if (next.tucked && panel != null) dismissMenu(false)
+        if (next != position) {
+            position = next
+            save(next)
+        }
+        view.dock(next.tucked, true)
+        val bounds = travel()
+        val from = buttonParams.x
+        val to = bounds.x(next)
+        if (from == to || !view.motionAllowed) { place(); return }
+        settle = ValueAnimator.ofInt(from, to).apply {
+            duration = 180
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { moveButtonTo(it.animatedValue as Int, bounds.y(next), bounds) }
+        }
+        settle?.start()
     }
 
     private fun place() {
-        // Moving the overlay can redispatch insets. Only the finger owns placement during a drag.
-        if (dragBounds != null) return
+        // An inset callback can be dispatched by any window move, including a snap animation.
+        if (dragBounds != null || settle?.isRunning == true) return
         val bounds = travel()
-        moveButtonTo(bounds.x(position), bounds.y(position))
+        moveButtonTo(bounds.x(position), bounds.y(position), bounds)
     }
 
-    private fun moveButtonTo(x: Int, y: Int) {
+    private fun moveButtonTo(x: Int, y: Int, bounds: Travel) {
+        button?.edgeAttachment = bounds.attachment(x, attachmentReach)
         if (buttonParams.x == x && buttonParams.y == y) return
         buttonParams.x = x
         buttonParams.y = y
@@ -119,6 +156,11 @@ internal class OverlayController(
             panel?.let { wm.updateViewLayout(it, panelParams(it)) }
         }
         wm.addView(scroll, panelParams(scroll))
+        if (button?.motionAllowed == true) {
+            scroll.alpha = .75f
+            scroll.translationX = context.dp(if (position.right) 6 else -6).toFloat()
+            scroll.animate().alpha(1f).translationX(0f).setDuration(130).start()
+        }
         panel = scroll
         if (Build.VERSION.SDK_INT >= 33) scroll.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_DEFAULT) { dismissMenu(true) }
@@ -150,6 +192,8 @@ internal class OverlayController(
 
     fun remove() {
         dismissMenu(false)
+        settle?.cancel()
+        dragBounds = null
         val old = button
         button = null
         old?.let { it.cancelInput(); wm.removeViewImmediate(it) }

@@ -1,14 +1,13 @@
 <resources>
-    <color name="paper">#F6F7FC</color>
-    <color name="ink">#172137</color>
-    <color name="muted">#48566D</color>
-    <color name="surface">#FFFFFF</color>
-    <color name="line">#D9DEEA</color>
-    <color name="primary">#354DAB</color>
-    <color name="on_primary">#FFFFFF</color>
-    <color name="card">#1F315C</color>
-    <color name="on_card">#F7F8FF</color>
-    <color name="card_soft">#C4CFEA</color>
-    <color name="accent">#C0D2FF</color>
-    <color name="on_accent">#172D60</color>
+    <color name="paper">#08090B</color>
+    <color name="ink">#F4F4F5</color>
+    <color name="muted">#BCBDC3</color>
+    <color name="surface">#191A1D</color>
+    <color name="line">#393A40</color>
+    <color name="primary">#E1E2E6</color>
+    <color name="on_primary">#141518</color>
+    <color name="on_card">#FAFAFB</color>
+    <color name="card_soft">#D6D7DB</color>
+    <color name="accent">#E7E8EB</color>
+    <color name="on_accent">#101114</color>
 </resources>

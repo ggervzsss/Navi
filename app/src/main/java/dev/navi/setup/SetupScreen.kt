@@ -2,6 +2,7 @@ package dev.navi.setup
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -12,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -29,25 +32,28 @@ import dev.navi.overlay.Command
 import dev.navi.overlay.NaviButton
 
 @Composable fun NaviTheme(content: @Composable () -> Unit) {
-    val base = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+    val base = darkColorScheme()
     MaterialTheme(colorScheme = base.copy(
         primary = colorResource(R.color.primary), onPrimary = colorResource(R.color.on_primary),
         background = colorResource(R.color.paper), onBackground = colorResource(R.color.ink),
         surface = colorResource(R.color.surface), onSurface = colorResource(R.color.ink),
         onSurfaceVariant = colorResource(R.color.muted), outlineVariant = colorResource(R.color.line),
-        surfaceContainerHigh = colorResource(R.color.surface)
+        secondary = colorResource(R.color.primary), onSecondary = colorResource(R.color.on_primary),
+        secondaryContainer = colorResource(R.color.line), onSecondaryContainer = colorResource(R.color.ink),
+        surfaceContainerHigh = colorResource(R.color.surface), outline = Color(0xFF797A80),
+        surfaceContainerHighest = Color(0xFF35363B), surfaceTint = colorResource(R.color.primary)
     ), content = content)
 }
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 28.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(painterResource(R.drawable.launcher), null, Modifier.size(34.dp), tint = Color.Unspecified)
-                    Text("Navi", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
+                    Image(painterResource(R.drawable.orbital_lens), null, Modifier.size(43.dp).background(Color(0xFF232428), CircleShape))
+                    Text("Navi", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp)
                 }
                 Spacer(Modifier.height(20.dp))
                 StatusCard(state, onShow, { disclosure = true }, onSettings)
@@ -60,7 +66,7 @@ import dev.navi.overlay.NaviButton
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GestureRow(Command.OpenMenu, "Long press", "Controls menu")
                 Spacer(Modifier.height(16.dp))
-                Practice()
+                Practice(state.settings?.reduceMotion == true)
                 Spacer(Modifier.height(14.dp))
                 Surface(onClick = onFavorites, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.fillMaxWidth()) {
@@ -73,6 +79,13 @@ import dev.navi.overlay.NaviButton
                         }
                         Icon(painterResource(R.drawable.forward), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                     }
+                }
+                val reduceMotion = state.settings?.reduceMotion == true
+                Row(Modifier.fillMaxWidth().toggleable(value = reduceMotion, enabled = state.settings != null,
+                    role = Role.Switch, onValueChange = onReduceMotion).padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Reduce motion", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Switch(checked = reduceMotion, onCheckedChange = null)
                 }
                 if (state.enabled && state.settings?.consent == true) {
                     TextButton(onClick = onSettings) { Text("Manage accessibility access") }
@@ -97,30 +110,39 @@ import dev.navi.overlay.NaviButton
         !state.connected -> "Open Android Settings"
         else -> "Hide button"
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(dimensionResource(R.dimen.panel_radius)))
-        .background(colorResource(R.color.card)).padding(dimensionResource(R.dimen.panel_padding))) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Floating button", fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.7).sp, color = colorResource(R.color.on_card))
-                Spacer(Modifier.height(7.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    val accent = colorResource(R.color.accent)
-                    Canvas(Modifier.size(9.dp)) {
-                        if (state.status == "On") drawCircle(accent)
-                        else drawCircle(accent, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-                    }
-                    Text(state.status, color = colorResource(R.color.card_soft), style = MaterialTheme.typography.labelLarge)
-                }
+    val shape = RoundedCornerShape(dimensionResource(R.dimen.panel_radius))
+    Column(Modifier.fillMaxWidth().clip(shape)
+        .background(Brush.linearGradient(listOf(Color(0xFF333439), Color(0xFF202125), Color(0xFF17181B))))
+        .border(1.dp, Brush.linearGradient(listOf(Color(0xFF808187), Color(0xFF36373A), Color(0xFF525358))), shape)
+        .drawWithCache {
+            // A softly lit orbital horizon links setup to the launcher's silver lens.
+            val radius = size.width * .54f
+            val center = Offset(size.width * 1.09f, -radius * .48f)
+            val light = Brush.radialGradient(colorStops = arrayOf(
+                0f to Color(0x005D5E63), .88f to Color(0x105D5E63),
+                .982f to Color(0x586E7077), .994f to Color(0xBBE1E2E5),
+                1f to Color(0x30696A70)), center = center, radius = radius)
+            onDrawBehind { drawCircle(light, radius, center) }
+        }.padding(dimensionResource(R.dimen.panel_padding))) {
+        Text("Floating button", style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Medium, letterSpacing = (-0.7).sp, color = colorResource(R.color.on_card))
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            val accent = colorResource(R.color.accent)
+            Canvas(Modifier.size(8.dp)) {
+                if (state.status == "On") drawCircle(accent)
+                else drawCircle(accent, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
             }
-            PlacementDiagram()
+            val status = if (state.status == "On" && state.settings?.position?.tucked == true) "Tucked" else state.status
+            Text(status, color = colorResource(R.color.card_soft), style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.height(14.dp))
         val body = when {
             !enabled -> "Give Navi accessibility access to navigate across apps. Navi does not read your screen."
+            state.settings?.position?.tucked == true && !paused && state.connected -> "Touch the tab or drag it inward to bring the full button back."
             paused -> "Your button is hidden. Show it to pick up where you left off."
             !state.connected -> "Android is reconnecting Navi. If the button stays hidden, turn Navi off and on in Accessibility settings."
-            else -> "Drag the button to either edge. Navi remembers where you leave it."
+            else -> "Drag to move. Drag all the way to an edge to tuck the button, then touch the tab to restore it."
         }
         Text(body, color = colorResource(R.color.on_card), style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(16.dp))
@@ -136,20 +158,6 @@ import dev.navi.overlay.NaviButton
             colors = ButtonDefaults.buttonColors(containerColor = colorResource(R.color.accent), contentColor = colorResource(R.color.on_accent))) {
             Text(action, fontWeight = FontWeight.SemiBold)
         }
-    }
-}
-
-@Composable private fun PlacementDiagram() {
-    val line = colorResource(R.color.card_soft)
-    val dot = colorResource(R.color.accent)
-    val ink = colorResource(R.color.on_accent)
-    Canvas(Modifier.size(46.dp, 62.dp)) {
-        val u = size.width / 46f
-        drawRoundRect(line, Offset(6*u, 2*u), Size(33*u, 58*u), androidx.compose.ui.geometry.CornerRadius(6*u), style = Stroke(1.6f*u))
-        drawLine(line, Offset(18*u, 7*u), Offset(26*u, 7*u), 2*u, StrokeCap.Round)
-        drawLine(line, Offset(19*u, 55*u), Offset(26*u, 55*u), 1.6f*u, StrokeCap.Round)
-        drawCircle(dot, 8*u, Offset(36*u, 37*u))
-        drawPath(Path().apply { moveTo(32*u,40*u); lineTo(35*u,35*u); lineTo(37*u,38*u); lineTo(40*u,33*u) }, ink, style = Stroke(1.5f*u, cap = StrokeCap.Round))
     }
 }
 
@@ -183,7 +191,7 @@ import dev.navi.overlay.NaviButton
     }
 }
 
-@Composable private fun Practice() {
+@Composable private fun Practice(reduceMotion: Boolean) {
     var response by rememberSaveable { mutableStateOf("Try a gesture here without leaving setup.") }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)).padding(16.dp),
@@ -199,6 +207,6 @@ import dev.navi.overlay.NaviButton
                 Command.Recents -> "Double tap recognized. Recent apps."
                 Command.OpenMenu -> "Long press recognized. Controls menu."
             } }).apply { contentDescription = "Practice Navi button" }
-        }, modifier = Modifier.size(dimensionResource(R.dimen.button_size)))
+        }, update = { it.reduceMotion = reduceMotion }, modifier = Modifier.size(dimensionResource(R.dimen.button_size)))
     }
 }
