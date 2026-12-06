@@ -31,6 +31,7 @@ internal class OverlayController(
     private var position = Position()
     private var downX = 0
     private var downY = 0
+    private var dragBounds: Travel? = null
     private val buttonParams = params(size, size, false).apply { title = "Navi button" }
 
     private fun params(w: Int, h: Int, focusable: Boolean) = WindowManager.LayoutParams(
@@ -74,11 +75,13 @@ internal class OverlayController(
             downX = buttonParams.x
             downY = buttonParams.y
         }, { dx, dy ->
-            val bounds = travel()
-            buttonParams.x = (downX + dx.roundToInt()).coerceIn(bounds.minX, bounds.maxX)
-            buttonParams.y = (downY + dy.roundToInt()).coerceIn(bounds.minY, bounds.maxY)
-            updateButton()
+            val bounds = dragBounds ?: travel().also { dragBounds = it }
+            moveButtonTo(
+                (downX + dx.roundToInt()).coerceIn(bounds.minX, bounds.maxX),
+                (downY + dy.roundToInt()).coerceIn(bounds.minY, bounds.maxY)
+            )
         }, { commit ->
+            dragBounds = null
             if (commit) {
                 position = travel().snapped(buttonParams.x, buttonParams.y)
                 save(position)
@@ -90,20 +93,23 @@ internal class OverlayController(
             wm.addView(view, buttonParams)
             button = view
             view.setOnApplyWindowInsetsListener { v, insets ->
-                v.post { if (button === v) place() }
+                if (dragBounds == null) v.post { if (button === v) place() }
                 insets
             }
         } else place()
     }
 
     private fun place() {
+        // Moving the overlay can redispatch insets. Only the finger owns placement during a drag.
+        if (dragBounds != null) return
         val bounds = travel()
-        buttonParams.x = bounds.x(position)
-        buttonParams.y = bounds.y(position)
-        updateButton()
+        moveButtonTo(bounds.x(position), bounds.y(position))
     }
 
-    private fun updateButton() {
+    private fun moveButtonTo(x: Int, y: Int) {
+        if (buttonParams.x == x && buttonParams.y == y) return
+        buttonParams.x = x
+        buttonParams.y = y
         button?.takeIf { it.isAttachedToWindow }?.let { wm.updateViewLayout(it, buttonParams) }
     }
 
