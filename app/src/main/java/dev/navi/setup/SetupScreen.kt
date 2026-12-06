@@ -45,7 +45,7 @@ import dev.navi.overlay.NaviButton
     ), content = content)
 }
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit, onClose: () -> Unit) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -53,7 +53,8 @@ import dev.navi.overlay.NaviButton
                 .padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 28.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Image(painterResource(R.drawable.orbital_lens), null, Modifier.size(43.dp).background(Color(0xFF232428), CircleShape))
-                    Text("Navi", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp)
+                    Text("Navi", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp)
+                    if (state.buttonVisible) TextButton(onClick = onClose) { Text("Close setup") }
                 }
                 Spacer(Modifier.height(20.dp))
                 StatusCard(state, onShow, { disclosure = true }, onSettings)
@@ -107,7 +108,7 @@ import dev.navi.overlay.NaviButton
     val action = when {
         !enabled -> "Enable in Android Settings"
         paused -> "Show button"
-        !state.connected -> "Open Android Settings"
+        !state.buttonVisible -> "Open Android Settings"
         else -> "Hide button"
     }
     val shape = RoundedCornerShape(dimensionResource(R.dimen.panel_radius))
@@ -139,9 +140,10 @@ import dev.navi.overlay.NaviButton
         Spacer(Modifier.height(14.dp))
         val body = when {
             !enabled -> "Give Navi accessibility access to navigate across apps. Navi does not read your screen."
-            state.settings?.position?.tucked == true && !paused && state.connected -> "Touch the tab or drag it inward to bring the full button back."
+            state.settings?.position?.tucked == true && !paused && state.buttonVisible -> "Touch the tab or drag it inward to bring the full button back."
             paused -> "Your button is hidden. Show it to pick up where you left off."
             !state.connected -> "Android is reconnecting Navi. If the button stays hidden, turn Navi off and on in Accessibility settings."
+            !state.buttonVisible -> "Navi is connected, but Android hasn’t displayed the button."
             else -> "Drag to move. Drag all the way to an edge to tuck the button, then touch the tab to restore it."
         }
         Text(body, color = colorResource(R.color.on_card), style = MaterialTheme.typography.bodyMedium)
@@ -150,7 +152,7 @@ import dev.navi.overlay.NaviButton
             when {
                 !enabled -> enable()
                 paused -> onShow(true)
-                !state.connected -> settings()
+                !state.buttonVisible -> settings()
                 else -> onShow(false)
             }
         }, enabled = state.settings != null, shape = RoundedCornerShape(14.dp),

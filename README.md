@@ -1,6 +1,6 @@
 # Navi
 
-Navi is an offline Kotlin Android app for one-handed navigation. Tap its floating button for Back, double-tap for Recent apps, or hold it to open a fan of four controls. Release after dragging to attach the button flush to the nearest edge. A slim glass backing joins the animated particle button to the edge and fades away as you pull it inward. Drag all the way to a physical edge to tuck the glass button into a narrow tab. Touch the tab or drag inward to restore it. The restoring touch is consumed. Android reconnects the enabled service after unlock and Navi restores the saved visibility, tucked state, side, and relative height.
+Navi is an offline Kotlin Android app for one-handed navigation. Tap its floating button for Back, double-tap for Recent apps, or hold it to open a fan of four controls. Release after dragging to attach the button flush to the nearest edge. A slim glass backing joins the animated particle button to the edge and fades away as you pull it inward. Drag all the way to a physical edge to tuck the glass button into a narrow tab. Tap the tab once to restore it, double-tap it to restore it and open Recent apps, or drag it inward to reposition it. Android reconnects the enabled service after unlock and Navi restores the saved visibility, tucked state, side, and relative height.
 
 ## Build and install
 
@@ -20,9 +20,15 @@ Release signing uses a private PKCS12 keystore at `~/.config/navi/release.p12` (
 1. Open Navi. Try a gesture on the practice button. This gives local feedback and stays in setup.
 2. Tap **Enable in Android Settings**. Read the disclosure. **Cancel** leaves setup available. **Agree and continue** opens Android Accessibility settings.
 3. Select **Navi** (release) or **Navi Debug** under downloaded or installed services. Enable it and confirm Android’s prompt. Device vendors may use different labels.
-4. Return to Navi and check for **On**. The floating button starts on the lower right. Drag it to either edge. Use **Hide button** in setup to pause and **Show button** to resume. The Android service switch revokes access entirely. Turn on **Reduce motion** in setup for a still particle field and immediate docking. Navi also follows Android’s disabled animator setting.
+4. Return to Navi and check for **On**, which means the floating button is visible. If the service is connected but the button has no visible window, setup shows **Button unavailable**. The floating button starts on the lower right. Drag it to either edge. Use **Hide button** in setup to pause and **Show button** to resume. The Android service switch revokes access entirely. Turn on **Reduce motion** in setup for a still particle field and immediate docking. Navi also follows Android’s disabled animator setting.
 
 If the service remains enabled but connecting after unlock, open Accessibility settings and toggle Navi off and back on. After an explicit Force Stop, manually open Navi and check the service switch. Android owns service binding.
+
+### Infinix X6895 on Android 16
+
+This phone’s Recents cleaner can kill Navi when you swipe away its card and delay the accessibility service restart. When the floating button is visible, use **Close setup** in Navi to remove setup from Recents and continue using the button in other apps.
+
+If the service stays enabled but the button is missing after a swipe, turn off **Use Navi** in Accessibility settings. In Navi’s **App info**, choose **Force stop**, reopen Navi, then enable **Use Navi** again. This sequence restored the button on the X6895 with its original battery settings.
 
 ## Controls and favorite apps
 
@@ -38,10 +44,11 @@ Hold the floating button on either edge, slide to highlight an icon, then lift t
 
 Run the following checks with gesture navigation and three-button navigation. Record phone brand, OS version, navigation mode and any failures.
 
-- Open two levels of Android Settings. Tap Navi once and wait. Exactly one level should close. Double-tap it from a nested page, including a pair near the system time limit. Recent apps should open once. Return to Settings and verify the original nested page is still open.
+- Open two levels of Android Settings. Tap Navi once and wait. Exactly one level should close. Double-tap it from a nested page, including taps with a little finger drift, a pair near the system time limit, and a pair starting on the tucked tab. Recent apps should open once. Return to Settings and verify the original nested page is still open.
 - Hold Navi, slide to each control, and release. Check the selected panel or saved screenshot. Hold again, lift in place, then tap the floating button to close the fan. Repeat with Android Back. The underlying page should stay in place. Touches outside the collapsed button should operate the underlying app.
 - Drag slowly toward the opposite edge. Pause in the middle for one second with your finger still down. The button should stay under your finger throughout the pause. Continue dragging and release near the other edge. The button should snap there only after release. Rotate and return to portrait to confirm it stays inside the display at the saved relative height. A drag or interrupted touch should never issue navigation.
-- Close setup and reopen it. Lock and unlock the device. The active button should return in the saved position only after unlock. Repeat after a normal reboot without opening setup. Repeat with the button paused and with access disabled. In both cases it should stay hidden.
+- With the button showing, swipe Navi’s card away in Recents. Open a nested Android Settings page without reopening Navi. Long-press the floating button, dismiss the menu, then tap the button to go back one page. Reopen setup and verify that its status matches the button.
+- Lock and unlock the device. The active button should return in the saved position only after unlock. Repeat after a normal reboot without opening setup. Repeat with the button paused and with access disabled. In both cases it should stay hidden.
 - With TalkBack, focus the button and use its named Back, Recent apps, Open menu and Tuck to edge actions. Activate the tucked button to restore it. Check menu reading order and focus return after closing. Enlarge system text and confirm setup remains scrollable and actions remain reachable.
 - Treat Force Stop separately. Verify manual recovery. Repeat release checks on a second physical Android brand.
 
