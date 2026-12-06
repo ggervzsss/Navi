@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+serial=$(adb get-serialno)
+./gradlew :app:assembleDebug
+exec adb -s "$serial" install -r "app/build/outputs/apk/debug/app-debug.apk"

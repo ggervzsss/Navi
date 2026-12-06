@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+if [ ! -r "$HOME/.config/navi/release.p12" ] || [ ! -s "$HOME/.config/navi/release.password" ]; then
+    echo "Missing Navi release signing files. See Build and install in README.md." >&2
+    exit 1
+fi
+
+serial=$(adb get-serialno)
+./gradlew :app:assembleRelease
+exec adb -s "$serial" install -r "app/build/outputs/apk/release/app-release.apk"

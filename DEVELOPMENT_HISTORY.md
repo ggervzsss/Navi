@@ -1,0 +1,73 @@
+# Building Navi 0.2.0
+
+Development record for December 6, 2026, from the original request through the first full MVP handoff on the Infinix X670.
+
+## Original prompt
+
+```text
+'/home/ggervzsss/Downloads/Floating_Navigation_Android_PRD_v3.docx'
+Please do build the Kotlin App using this Document. Let us name the app Navi. Note that I have my physical device connected through Wireless debugging.
+```
+
+## Development milestones
+
+1. **Set up the project.** The workspace started empty. The version 3 PRD called for a native Kotlin app with a floating button that works across ordinary unlocked apps. The project used one Gradle app module, Jetpack Compose and Material 3 for setup, and native Android Views for the floating controls. Wireless ADB identified the review phone as an Infinix X670 running Android 13.
+2. **Build the navigation prototype.** Version 0.1.0 introduced single-tap Back, double-tap Recent apps, and a long-press menu with Hide and Close. One gesture interpreter delayed Back until the double-tap window expired, canceled pending actions on drag or interruption, and snapped the button to the nearest edge. A local practice button let users try the gestures without leaving setup.
+3. **Implement setup and recovery.** Setup showed the service’s status and asked for affirmative consent before opening Android Accessibility settings. Android bound the service, which owned the overlay. Preferences DataStore saved whether to show the button, its edge, and its relative height. The service checked lock and unlock state before showing it. The PRD’s frontend-design, impeccable, and UI/UX Pro Max skills informed the setup layout, touch targets, and visual review.
+4. **Review on the phone before adding controls.** The prototype was installed over wireless ADB. The user enabled the service, tried the gestures, and confirmed they worked. That review was the PRD checkpoint for proceeding with the controls.
+5. **Add device controls and shortcuts.** The long-press menu gained media volume, brightness, and favorite apps. Volume targeted the media stream. Direct brightness adjustment checked Android’s optional Modify system settings grant and manual brightness mode. Display settings remained available when direct adjustment was unavailable. Setup gained a searchable picker with add, remove, and reorder actions. Navi checked each saved shortcut again at launch and offered a way to edit an unavailable favorite.
+6. **Package and install 0.2.0.** The update retained the existing installation’s preferences. The app stayed offline, with local storage, a launcher-specific package query, and no window-content retrieval. The final APK used package ID `dev.navi`, version code 2, minimum SDK 29, compile SDK 37, and target SDK 36.
+
+## Testing performed
+
+| Area | Evidence at handoff |
+| --- | --- |
+| Gestures and navigation | On the Infinix, Back, Recent apps, and Back-to-dismiss were exercised in both gesture and three-button navigation modes. Returning from Recent apps brought back the same Settings page. Dismissing the menu left that page in place. |
+| Placement and recovery | Dragging moved the button to the opposite edge. It remained reachable in landscape and returned to the same bounds in portrait. After an approved phone reboot and unlock, Android started Navi’s service without opening setup and the button reappeared. Its exact post-reboot height was inconclusive because its position changed during observation. |
+| Volume and brightness | Raising media volume changed it from 0 to 1 while the call, ring, and alarm levels remained unchanged. Media volume was restored to 0. Device tests exercised denied settings access, a successful manual brightness adjustment, and the adaptive-brightness fallback. |
+| Favorites | Calculator and Calendar were added and reordered. The menu reflected the new order, and selecting Calculator opened it. Uninstalling a temporary launcher app exercised the missing-shortcut message and removal flow. |
+| Accessibility and setup | TalkBack exposed named Back, Recent apps, and Open menu actions. Closing the menu returned focus to the button. Setup remained readable and scrollable at 180% text size on the Android 16 emulator. |
+| Automated checks | All 10 local unit tests passed, covering gesture timing and cancellation, placement, preference mapping, favorite serialization, and dispatcher outcomes. One Compose disclosure test passed on the emulator. Both instrumented controls tests passed on the Infinix in the final run. Android lint reported zero errors and seven warnings. |
+
+Wireless ADB was used to install builds, exercise gestures, inspect the foreground activity and overlay bounds, and capture screenshots. The instrumented tests used Android’s UI automation APIs to identify controls and verify accessibility focus. After testing, the phone’s accessibility configuration, brightness mode, level and permission, touch exploration, and saved Navi preferences matched their pre-test values. The test packages were removed and the floating button was active.
+
+## Issues and resolutions
+
+- **Build environment.** Gradle initially looked in an SDK directory that lacked platform 37. Pointing the project at the installed Android SDK fixed that error. An uncached transitive serialization dependency also blocked the offline build, so the project pinned a compatible serialization BOM.
+- **APK packaging.** Overlapping Gradle builds competed for an artifact-transform cache lock and packaging timed out. A single build completed packaging and verification.
+- **Emulator instability.** Slow startup, unresponsive system services, and an Android system-process crash interrupted several instrumented runs. The emulator provided usable setup and large-text checks. With the user’s approval, the remaining TalkBack and brightness checks ran on the Infinix with its original settings recorded for restoration.
+- **Test reliability.** The setup screen and floating menu both contained a “Favorite apps” label. The test was updated to wait for the menu and search the topmost accessibility window first. The harness also accounted for instrumentation restarting an already-enabled service and corrected how it restored the enabled-services setting.
+
+## Handoff
+
+**Navi 0.2.0 is built and installed on your Infinix X670.** The installed APK and the workspace debug APK had identical SHA-256 hashes. The deliverable was a debug MVP. Testing on a second physical Android brand remained a pre-release check.
+
+[Debug APK](app/build/outputs/apk/debug/app-debug.apk) · [Build, install, and test instructions](README.md)
+
+## December 6, 2026 — Side-by-side debug and release installs
+
+### Development prompts
+
+> I'd like you to add two simple scripts for building and installing the debug and production (release) versions of the application:
+>
+> - `./scripts/install-debug`
+> - `./scripts/install-release`
+>
+> These should be the only scripts needed for now. Please avoid adding unnecessary or overengineered scripts.
+>
+> The debug and release versions must also be able to coexist on the same Android device, even when installed simultaneously. Please ensure they use different application IDs (package names) so installing or updating one version does not affect the other.
+
+> Change Navi’s release application ID to `app.navi.android` and its debug ID to `app.navi.android.debug`, update any affected scripts and docs, and verify both builds install side by side on my phone after removing the old Navi installations; I don’t need to keep their data.
+
+### Implementation and verification
+
+| Installer | Launcher label | Application ID |
+| --- | --- | --- |
+| [install-debug](scripts/install-debug) | Navi Debug | `app.navi.android.debug` |
+| [install-release](scripts/install-release) | Navi | `app.navi.android` |
+
+Each script builds its variant with Gradle and installs the APK through ADB. Release uses a separate signing key stored outside the project. The device tests now derive the target package and component names at runtime. The build and testing instructions use the new IDs.
+
+On the Infinix X670 running Android 13, the old installation and its data were removed. Both scripts installed their builds over wireless ADB. Both apps launched, and Android assigned each its own UID. Reinstalling each APK preserved the other app’s install path and update time.
+
+The release disclosure opened and could be canceled. The debug preferences and accessibility service selection survived the updates. The debug floating menu opened over Android Settings, dismissed with Back, and a single tap then navigated back. All 10 unit tests passed. Android lint reported 0 errors and 14 warnings.

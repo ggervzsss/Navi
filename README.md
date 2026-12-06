@@ -1,0 +1,67 @@
+# Navi
+
+Navi is an offline Kotlin Android app for one-handed navigation. Tap its floating button for Back, double-tap for Recent apps, or hold it for media volume, brightness, favorite apps, and Hide. Dragging snaps it to the nearest side. Android reconnects the enabled service after unlock and Navi restores the saved visibility, side, and relative height.
+
+## Build and install
+
+Use JDK 17 and the Android SDK with platform 37 and build tools 36.0.0. Set `ANDROID_HOME` to that SDK or add `sdk.dir=/your/android/sdk` to local.properties. The project pins Gradle 9.6.0, Android Gradle Plugin 9.4.1 with built-in Kotlin, Compose compiler plugin 2.2.10 and Compose BOM 2026.09.00. It targets SDK 36 and supports installation from SDK 29.
+
+```sh
+./scripts/install-debug     # Navi Debug (app.navi.android.debug)
+./scripts/install-release   # Navi (app.navi.android)
+```
+
+Each script builds its variant and updates it on the connected device, preserving its data. Each variant has its own preferences and accessibility service switch. If several devices are connected, select one with `ANDROID_SERIAL` from `adb devices -l`, for example `ANDROID_SERIAL=DEVICE_SERIAL ./scripts/install-release`.
+
+Release signing uses a private PKCS12 keystore at `~/.config/navi/release.p12` (alias `navi`) and its password in `~/.config/navi/release.password`. This machine is configured. Keep a secure backup of both files. To build updates on another machine, restore the same files there with owner-only access. A different key cannot update an existing release installation.
+
+## First use
+
+1. Open Navi. Try a gesture on the practice button. This gives local feedback and stays in setup.
+2. Tap **Enable in Android Settings**. Read the disclosure. **Cancel** leaves setup available. **Agree and continue** opens Android Accessibility settings.
+3. Select **Navi** (release) or **Navi Debug** under downloaded or installed services. Enable it and confirm Android’s prompt. Device vendors may use different labels.
+4. Return to Navi and check for **On**. The floating button starts on the lower right. Drag it to either edge. Use **Hide button** to pause and **Show button** to resume. The Android service switch revokes access entirely.
+
+If the service remains enabled but connecting after unlock, open Accessibility settings and toggle Navi off and back on. After an explicit Force Stop, manually open Navi and check the service switch. Android owns service binding.
+
+## Controls and favorite apps
+
+- **Media volume** shows the current media stream level. Lower and Raise change one step and report device limits.
+- **Brightness** offers Android’s Display settings. Direct adjustment requires manual brightness and the optional **Modify system settings** grant. Choose **Allow direct control** to visit the system permission page. Reopen the menu afterward. Adaptive brightness remains under Android’s control.
+- **Favorite apps** in setup lets you search launchable apps, add or remove shortcuts and move each one up or down. Hold the floating button and choose **Favorite apps** to launch a selection. An unavailable shortcut stays removable through **Edit favorites**.
+- The menu’s Close control and Android Back both dismiss it. With TalkBack, the button exposes named Back, Recent apps and Open menu actions.
+
+## Phone review
+
+Run the following checks with gesture navigation and three-button navigation. Record phone brand, OS version, navigation mode and any failures.
+
+- Open two levels of Android Settings. Tap Navi once and wait. Exactly one level should close. Double-tap it from a nested page, including a pair near the system time limit. Recent apps should open once. Return to Settings and verify the original nested page is still open.
+- Hold Navi until the menu opens. Release, then use Close. Repeat with Android Back. The underlying page should stay in place. Touches outside the collapsed button should operate the underlying app.
+- Drag to the opposite edge. Let go, rotate and return to portrait. The button should snap beside the nearest edge, stay inside the display, and retain its relative height. A drag or interrupted touch should never issue navigation.
+- Close setup and reopen it. Lock and unlock the device. The active button should return in the saved position only after unlock. Repeat after a normal reboot without opening setup. Repeat with the button paused and with access disabled. In both cases it should stay hidden.
+- With TalkBack, focus the button and use its named Back, Recent apps and Open menu actions. Check menu reading order and focus return after closing. Enlarge system text and confirm setup remains scrollable and actions remain reachable.
+- Treat Force Stop separately. Verify manual recovery. Repeat release checks on a second physical Android brand.
+
+## Automated checks
+
+The unit tests exercise gesture deadlines and cancellation, edge placement, preference serialization and system action outcomes. Run the Compose disclosure test on a fresh test device with Navi disabled. The additional system-menu test uses platform UI automation with accessibility services left active. Use a disposable emulator for these checks. The TalkBack check requires TalkBack to be installed.
+
+```sh
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug
+adb -s EMULATOR_SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s EMULATOR_SERIAL install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s EMULATOR_SERIAL shell am instrument -w -e class dev.navi.SetupTest app.navi.android.debug.test/androidx.test.runner.AndroidJUnitRunner
+adb -s EMULATOR_SERIAL shell am instrument -w -e naviEmulator true -e naviTalkBack true -e class dev.navi.ControlsDeviceTest app.navi.android.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+## Implementation and distribution
+
+One Kotlin app contains the Compose Material 3 setup screen, its StateFlow ViewModel, a Preferences DataStore, and a system-bound accessibility service. The service owns a small native View overlay and subscribes to no accessibility events. Single-tap confirmation, hold and drag share one gesture interpreter. Settings remain on the device. The app requests no Internet, screen capture, window-content access, or general overlay permission.
+
+The scripts install APKs directly on your device. A Play submission requires a separate accessibility declaration and review. Navi is configured as a general navigation utility. [Google Play accessibility service requirements](https://support.google.com/googleplay/android-developer/answer/10964491)
+
+## Verified debug build
+
+Version 0.2.0 was installed on an Infinix X670 running Android 13. Back, Recent apps and closing the controls menu passed with both gesture navigation and three-button navigation. The service returned after a normal reboot and first unlock without opening setup. Device tests covered TalkBack focus return, media-only volume changes, favorite ordering and launch, a removed favorite, direct brightness and permission denial, adaptive brightness, and Hide/Show. The phone’s settings and saved Navi preferences were restored after testing.
+
+Ten unit tests passed. The Compose disclosure test passed on an Android 16 emulator. On the Infinix, both instrumented controls tests passed in the final run. Android lint reported zero errors and seven warnings. Testing on a second physical Android brand remains a pre-release check.
