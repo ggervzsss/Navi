@@ -106,6 +106,11 @@ class ControlsDeviceTest {
         try {
             runBlocking { app.settings.acceptDisclosure(); app.settings.show(true) }
             val services = original.takeUnless { it == "null" }.orEmpty().split(':').filter(String::isNotBlank)
+            // Instrumentation restarts Navi and can leave its already-enabled service unbound.
+            if (service in services) {
+                setServices(services.filterNot { it == service }.joinToString(":"))
+                waitUntil("Navi service did not disconnect") { !app.serviceConnected.value }
+            }
             setServices((services + service + reader).distinct().joinToString(":"))
             waitUntil("TalkBack did not enable touch exploration") {
                 app.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
@@ -118,6 +123,12 @@ class ControlsDeviceTest {
             see("Brightness")
             click("Close")
             waitUntil("Focus did not return to the button") { node("Navi button")?.isAccessibilityFocused == true }
+            menu()
+            see("Brightness")
+            shell("input keyevent KEYCODE_BACK")
+            waitUntil("Back did not dismiss the menu and restore focus") {
+                node("Close") == null && node("Navi button")?.isAccessibilityFocused == true
+            }
         } finally {
             runBlocking { app.settings.show(initial.showButton) }
             setServices(original)
