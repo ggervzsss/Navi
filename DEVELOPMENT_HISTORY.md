@@ -206,3 +206,52 @@ On the Infinix X6895 running Android 16, 17 pixels of sideways movement during e
 On the signed release, all 42 valid tap pairs opened Recent apps from Bluetooth settings. Closing Recents returned to the same page each time. Tests covered both screen edges, the tucked tab, finger drift, and the phone’s 300 ms cutoff. Pairs spaced 302 ms and 310 ms apart stayed separate. Single-tap Back, long-press menu dismissal, and deliberate dragging also passed. The button returned to its original position after testing.
 
 The debug and release builds, all 22 unit tests, and the on-device setup test passed. Android lint reported 0 errors and 14 existing warnings.
+
+## Gesture responsiveness, idle redraws, and 120 Hz
+
+Debug build verified 2026-12-07 06:46 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> Perform a series of tests on the app using ADB through the wireless debugging connection that is currently active.
+> I'd like you to evaluate how we can improve Navi's overall performance, particularly the responsiveness of its navigation gestures and interactions.
+> Please focus on the following areas:
+>
+> 1. Single tap: Improve the response time when triggering the Back action.
+> 2. Double tap: Make opening Recent Apps faster and more reliable, without requiring multiple attempts.
+> 3. Long press and drag: Improve the responsiveness and smoothness when opening the options menu and dragging toward Volume, Brightness, Favorite Apps, and Screenshot.
+> 4. Overall performance: Identify unnecessary delays, rendering bottlenecks, dropped frames, or inefficient background operations that might affect responsiveness.
+>
+> I'd also like you to investigate whether we can take advantage of 120 Hz displays. Some devices, including mine, support 120 Hz, and I want Navi's animations and interactions to feel as smooth as possible.
+> Please investigate:
+>
+> * Whether Navi currently renders at the device's maximum supported refresh rate.
+> * Whether animations and gesture handling are appropriately synchronized with the display refresh rate.
+> * Whether we can optimize touch-event processing and animation scheduling.
+> * Whether we should implement dynamic refresh-rate handling to support both 60 Hz and 120 Hz devices.
+>
+> The goal is to make Navi feel instantaneous, fluid, and consistent across supported devices.
+> Please use actual ADB measurements where possible, identify the bottlenecks before making changes, implement worthwhile optimizations, and validate the improvements through real-device testing.
+
+### Implementation and verification
+
+Baseline and final measurements were taken on the Infinix X6895 running Android 16 with gesture navigation, using injected touches and temporary timing logs that were removed before the final build.
+
+| Area | Before | After |
+| --- | --- | --- |
+| Single tap to Back | 316 ms after lift | 266 ms after lift |
+| Double tap to Recent apps | Sent on the second lift, 80–100 ms after contact | Sent on the second contact, about 3 ms |
+| Hold to the menu’s first frame | 465–475 ms after touch | 320–340 ms after touch |
+| Idle redraws on a fresh service | 20–30 frames a second | About 10 frames a second |
+| Idle redraws after several drags | About 120 frames a second, 50–80% of one core | About 10 frames a second, with no growth |
+| Display mode while touching Navi | 90 Hz at most | 120 Hz over Settings |
+
+The largest defect was in the idle animation. Every extra draw started another redraw chain that never ended, so drags left the button drawing on every display refresh. Navi now keeps a single pending idle redraw and spaces them 80 ms apart.
+
+Almost all of the Back delay was the wait for a possible second tap, so that window is capped at 250 ms. Recent apps now opens when the second tap touches down. A tap shorter than 150 ms may roll up to three times the touch slop and still count as a tap. The hold time is three quarters of the system long-press setting, 300 ms on this phone, and the menu is built ahead of time and reused.
+
+Navi requests the display’s fastest mode on touch-down and releases it 0.6 seconds after lift. A display with one refresh rate is unaffected. Touch events already arrived unbuffered with about 2 ms of latency, and animations already ran on the display’s vsync. Dragging at 120 Hz delivered a frame on about 93% of refreshes. The remaining time was GPU buffer swap, so the drag mechanism was left unchanged.
+
+Single tap, double tap at several spacings and from the tucked tab, slide selection of all four controls, both menu dismissal paths, tuck and restore, a mid-drag pause, and edge snapping passed over Android Settings. Setup reported On. All 25 unit tests passed, and lint reported 0 errors and 14 existing warnings. The saved preferences matched their pre-test checksum and the test screenshot was removed.
+
+Three behaviors changed with the timings. A second tap more than 250 ms after the first lift counts as a separate Back. A tap followed at once by a touch-and-drag opens Recent apps. A press held past 300 ms opens the menu. On this phone’s launcher the system kept the display at 90 Hz despite the request. The instrumented device tests, three-button navigation, rotation, and a check with real fingers were not run.
