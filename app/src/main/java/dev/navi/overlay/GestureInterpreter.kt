@@ -2,6 +2,10 @@ package dev.navi.overlay
 
 import kotlin.math.hypot
 
+// Let an already-timestamped second DOWN reach the UI thread before committing Back.
+// Eligibility still uses Android's double-tap timeout and the event timestamps.
+private const val INPUT_DELIVERY_GRACE_MS = 16L
+
 enum class Command { Back, Recents, OpenMenu }
 
 /** Both callbacks run on the input thread. Cancelling a timer invalidates its callback. */
@@ -20,26 +24,38 @@ class GestureInterpreter(
     private val finishMove: (save: Boolean) -> Unit,
     private val aim: (Float, Float) -> Unit = { _, _ -> },
     private val releaseHeld: (moved: Boolean) -> Unit = {},
-    private val cancelHeld: () -> Unit = {}
+    private val cancelHeld: () -> Unit = {},
+    private val restore: () -> Unit = {}
 ) {
-    private enum class Phase { Idle, Down, Drag, Held }
+    private enum class Phase { Idle, Down, Restoring, Drag, Held }
+    // A thumb can roll slightly on the small button before lifting. Keep
+    // the original slop for aiming once the long-press menu is open.
+    private val dragSlop = slop * 1.5f
     private var phase = Phase.Idle
     private var downX = 0f
     private var downY = 0f
     private var lastUp: Long? = null
+    private var backPending = false
+    private var downTime = 0L
     private var second = false
     private var movedWhileHeld = false
     private var cancelHold: (() -> Unit)? = null
     private var cancelSingle: (() -> Unit)? = null
 
-    fun down(x: Float, y: Float, time: Long) {
+    fun down(x: Float, y: Float, time: Long, tucked: Boolean = false) {
         val previousUp = lastUp
-        second = previousUp != null && time - previousUp in 0..doubleTimeout &&
+        second = !tucked && previousUp != null && time - previousUp in 0..doubleTimeout &&
             hypot(x - downX, y - downY) <= doubleSlop
+        val sendBack = backPending && !second
         clearPending()
-        if (previousUp != null && !second) command(Command.Back)
+        if (sendBack) command(Command.Back)
         downX = x
         downY = y
+        downTime = time
+        if (tucked) {
+            phase = Phase.Restoring
+            return
+        }
         phase = Phase.Down
         cancelHold = deadlines.schedule(time + holdTimeout) {
             if (phase == Phase.Down) {
@@ -53,7 +69,7 @@ class GestureInterpreter(
     fun motion(x: Float, y: Float) {
         val dx = x - downX
         val dy = y - downY
-        if (phase == Phase.Down && hypot(dx, dy) > slop) {
+        if ((phase == Phase.Down || phase == Phase.Restoring) && hypot(dx, dy) > dragSlop) {
             cancelHold?.invoke()
             phase = Phase.Drag
         }
@@ -72,15 +88,23 @@ class GestureInterpreter(
         when (ending) {
             Phase.Drag -> finishMove(true)
             Phase.Held -> releaseHeld(movedWhileHeld)
-            Phase.Down -> if (second) command(Command.Recents) else {
-                lastUp = time
-                cancelSingle = deadlines.schedule(time + doubleTimeout) {
-                    lastUp = null
-                    cancelSingle = null
-                    command(Command.Back)
-                }
+            Phase.Restoring -> {
+                restore()
+                if (time - downTime < holdTimeout) awaitSecondTap(time, sendBack = false)
             }
+            Phase.Down -> if (second) command(Command.Recents) else awaitSecondTap(time, sendBack = true)
             else -> Unit
+        }
+    }
+
+    private fun awaitSecondTap(time: Long, sendBack: Boolean) {
+        lastUp = time
+        backPending = sendBack
+        cancelSingle = deadlines.schedule(time + doubleTimeout + INPUT_DELIVERY_GRACE_MS) {
+            lastUp = null
+            cancelSingle = null
+            backPending = false
+            if (sendBack) command(Command.Back)
         }
     }
 
@@ -90,7 +114,7 @@ class GestureInterpreter(
         clearPending()
         val ending = phase
         phase = Phase.Idle
-        if (ending == Phase.Drag) finishMove(false)
+        if (ending == Phase.Drag || ending == Phase.Restoring) finishMove(false)
         if (ending == Phase.Held) cancelHeld()
     }
 
@@ -98,5 +122,6 @@ class GestureInterpreter(
         cancelSingle?.invoke()
         cancelSingle = null
         lastUp = null
+        backPending = false
     }
 }

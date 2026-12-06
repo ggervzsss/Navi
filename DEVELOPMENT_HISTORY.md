@@ -186,3 +186,23 @@ Media volume, brightness, and favorite apps open in panels at the lower center o
 On the Infinix X670 running Android 13, the debug build passed drag selection from both edges, tap selection, cancellation, and Back dismissal. The three panels opened at the lower center. Volume adjustment, brightness permission and adaptive-mode handling, launching a saved favorite, and TalkBack focus return passed. Inspection of the saved screenshot confirmed that it showed the underlying setup screen without Navi’s overlay. The phone’s settings and button position were restored, and the test favorite and screenshot were removed.
 
 All 15 unit tests and both on-device instrumentation tests passed. Android lint reported 0 errors and 14 existing warnings.
+
+## Double-tap reliability for Recent apps
+
+Phone gesture tests verified 2026-12-07 00:58 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> One issue I've noticed is that the double-tap gesture for opening Recent Apps is occasionally unresponsive. Sometimes it works perfectly, but other times I have to tap the floating icon multiple times before it triggers.
+>
+> I'm not entirely sure what's causing this intermittent behavior, but could you investigate the possible causes, identify the underlying issue, and implement a fix?
+>
+> Please also test the gesture thoroughly on a real device to ensure that double-tap detection is consistent, responsive, and reliable without affecting the existing single-tap and long-press behaviors.
+
+### Implementation and verification
+
+On the Infinix X6895 running Android 16, 17 pixels of sideways movement during either tap could start a drag. A second tap at 299–300 ms could also reach Navi’s input handler after the single-tap timer had already sent Back. Navi now allows slightly more finger movement before starting a drag and waits an extra 16 ms before sending Back. The touch timestamps still determine whether the second tap falls within Android’s double-tap interval. A single tap on the tucked tab restores the button, and a second tap within the interval opens Recent apps.
+
+On the signed release, all 42 valid tap pairs opened Recent apps from Bluetooth settings. Closing Recents returned to the same page each time. Tests covered both screen edges, the tucked tab, finger drift, and the phone’s 300 ms cutoff. Pairs spaced 302 ms and 310 ms apart stayed separate. Single-tap Back, long-press menu dismissal, and deliberate dragging also passed. The button returned to its original position after testing.
+
+The debug and release builds, all 22 unit tests, and the on-device setup test passed. Android lint reported 0 errors and 14 existing warnings.

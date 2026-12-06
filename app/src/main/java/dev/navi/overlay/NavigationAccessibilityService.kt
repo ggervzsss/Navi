@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.*
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.os.Build
 import android.os.PowerManager
 import android.os.UserManager
@@ -21,18 +23,23 @@ class NavigationAccessibilityService : AccessibilityService() {
     private val app get() = application as NaviApp
     private var scope: CoroutineScope? = null
     private var controller: OverlayController? = null
+    private var retry: Job? = null
     private var settings: UserSettings? = null
     private var receiverRegistered = false
     private val dispatcher by lazy { NavigationDispatcher(this) }
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) controller?.remove() else reconcile()
+            if (intent.action == Intent.ACTION_SCREEN_OFF) clearOverlay() else reconcile()
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        if (scope != null) return
+        if (scope != null) {
+            clearOverlay()
+            reconcile()
+            return
+        }
         val active = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = active
         val filter = IntentFilter().apply {
@@ -52,14 +59,44 @@ class NavigationAccessibilityService : AccessibilityService() {
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
         getSystemService(UserManager::class.java).isUserUnlocked
 
-    private fun reconcile() {
+    private fun clearOverlay() {
+        retry?.cancel()
+        retry = null
+        controller?.remove()
+        controller = null
+        app.buttonVisible.value = false
+    }
+
+    private fun reconcile(attempt: Int = 0) {
         val saved = settings
         if (saved == null || !saved.consent || !saved.showButton || !unlocked()) {
-            controller?.remove()
+            clearOverlay()
             return
         }
-        val ui = controller ?: OverlayController(
-            ContextThemeWrapper(this, R.style.NaviTheme), getSystemService(WindowManager::class.java), app.shortcuts,
+        try {
+            val ui = controller ?: createController().also { controller = it }
+            ui.show(saved.position, saved.favorites, saved.reduceMotion)
+            retry?.cancel()
+            retry = null
+        } catch (_: WindowManager.BadTokenException) {
+            clearOverlay()
+            // A rebind can precede registration of the new display token.
+            if (attempt < 4) retry = scope?.launch {
+                delay(250L shl attempt)
+                retry = null
+                reconcile(attempt + 1)
+            }
+        }
+    }
+
+    private fun createController(): OverlayController {
+        val windowContext = if (Build.VERSION.SDK_INT >= 31) {
+            val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+            createWindowContext(display, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, null)
+        } else this
+        val context = ContextThemeWrapper(windowContext, R.style.NaviTheme)
+        return OverlayController(
+            context, windowContext.getSystemService(WindowManager::class.java), app.shortcuts,
             { command ->
                 if (unlocked() && !dispatcher.run(command)) {
                     val label = if (command == Command.Back) "Back" else "Recent apps"
@@ -71,20 +108,19 @@ class NavigationAccessibilityService : AccessibilityService() {
             {
                 if (unlocked() && !performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT))
                     Toast.makeText(this, "Screenshot is unavailable on this screen.", Toast.LENGTH_SHORT).show()
-            }
-        ).also { controller = it }
-        try { ui.show(saved.position, saved.favorites, saved.reduceMotion) } catch (_: WindowManager.BadTokenException) { controller = null }
+            },
+            { visible -> app.buttonVisible.value = visible }
+        )
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        controller?.remove()
-        controller = null
+        clearOverlay()
         reconcile()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
-    override fun onInterrupt() { controller?.remove(); reconcile() }
+    override fun onInterrupt() { clearOverlay(); reconcile() }
     override fun onUnbind(intent: Intent?): Boolean { disconnect(); return super.onUnbind(intent) }
     override fun onDestroy() { disconnect(); super.onDestroy() }
 
@@ -94,8 +130,7 @@ class NavigationAccessibilityService : AccessibilityService() {
         scope?.cancel()
         scope = null
         settings = null
-        controller?.remove()
-        controller = null
+        clearOverlay()
         app.serviceConnected.value = false
     }
 }

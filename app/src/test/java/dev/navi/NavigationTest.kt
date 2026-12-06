@@ -4,10 +4,19 @@ import androidx.datastore.preferences.core.*
 import dev.navi.actions.NavigationDispatcher
 import dev.navi.overlay.*
 import dev.navi.preferences.*
+import dev.navi.setup.SetupState
 import org.junit.Assert.*
 import org.junit.Test
 
 class NavigationTest {
+    @Test fun enabledServiceOnlyReportsOnWithVisibleButton() {
+        val state = SetupState(UserSettings(consent = true), enabled = true, connected = true)
+        assertEquals("Button unavailable", state.status)
+        assertEquals("On", state.copy(buttonVisible = true).status)
+        assertEquals("Enabled but connecting", state.copy(connected = false).status)
+        assertEquals("Paused", state.copy(settings = UserSettings(consent = true, showButton = false)).status)
+    }
+
     @Test fun positionsAreRelativeAndClamped() {
         val portrait = Travel(10, 12, 300, 612)
         val saved = portrait.snapped(20, 462)

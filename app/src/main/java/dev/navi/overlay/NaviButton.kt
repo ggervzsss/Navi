@@ -16,7 +16,6 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
 import dev.navi.R
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
@@ -26,7 +25,8 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
     private val startMove: () -> Unit = {}, private val move: (Float, Float) -> Unit = { _, _ -> },
     private val finishMove: (Boolean) -> Unit = {}, private val toggleTuck: (() -> Unit)? = null,
     aim: (Float, Float) -> Unit = { _, _ -> }, releaseHeld: (Boolean) -> Unit = {},
-    cancelHeld: () -> Unit = {}, private val hideButton: (() -> Unit)? = null) : ImageButton(context) {
+    cancelHeld: () -> Unit = {}, private val hideButton: (() -> Unit)? = null,
+    private val reportVisibility: ((Boolean) -> Unit)? = null) : ImageButton(context) {
     private val main = Handler(Looper.getMainLooper())
     private val config = ViewConfiguration.get(context)
     private val art = ParticleGlass()
@@ -55,10 +55,6 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
             invalidate()
         }
     }
-    private var restoring = false
-    private var restoreDrag = false
-    private var rawDownX = 0f
-    private var rawDownY = 0f
     private val input = GestureInterpreter(object : Deadlines {
         override fun schedule(at: Long, action: () -> Unit): () -> Unit {
             val runnable = Runnable(action)
@@ -67,7 +63,7 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
         }
     }, config.scaledTouchSlop.toFloat(), config.scaledDoubleTapSlop.toFloat(),
         ViewConfiguration.getDoubleTapTimeout().toLong(), ViewConfiguration.getLongPressTimeout().toLong(),
-        command, move, finishMove, aim, releaseHeld, cancelHeld)
+        command, move, finishMove, aim, releaseHeld, cancelHeld, restore = { toggleTuck?.invoke() })
 
     init {
         contentDescription = "Navi button"
@@ -116,40 +112,30 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
                 pulseStart = SystemClock.uptimeMillis()
                 invalidate()
                 startMove()
-                restoring = tucked
-                if (restoring) {
-                    rawDownX = x; rawDownY = y
-                    restoreDrag = false
-                    dock(false, true)
-                } else input.down(x, y, event.eventTime)
+                input.down(x, y, event.eventTime, tucked)
+                if (tucked) dock(false, true)
             }
-            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> if (restoring) {
-                val dx = x - rawDownX
-                val dy = y - rawDownY
-                if (hypot(dx, dy) > config.scaledTouchSlop) restoreDrag = true
-                if (restoreDrag) move(dx, dy)
-                if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    restoring = false
-                    if (restoreDrag) finishMove(true) else toggleTuck?.invoke()
-                }
-            } else if (event.actionMasked == MotionEvent.ACTION_UP) input.up(x, y, event.eventTime)
-            else if (event.pointerCount == 1) input.motion(x, y)
+            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) input.motion(x, y)
+            MotionEvent.ACTION_UP -> input.up(x, y, event.eventTime)
             MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelInput()
         }
         return true
     }
 
-    fun cancelInput() {
-        input.cancel()
-        if (restoring) { restoring = false; finishMove(false) }
-    }
+    fun cancelInput() = input.cancel()
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         context.contentResolver.registerContentObserver(
             Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationSettings)
     }
 
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        reportVisibility?.invoke(isVisible && isAttachedToWindow)
+    }
+
     override fun onDetachedFromWindow() {
+        reportVisibility?.invoke(false)
         context.contentResolver.unregisterContentObserver(animationSettings)
         cancelInput()
         morph?.cancel()

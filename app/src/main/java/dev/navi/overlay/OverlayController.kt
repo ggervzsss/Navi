@@ -25,7 +25,8 @@ internal class OverlayController(
     private val navigate: (Command) -> Unit,
     private val save: (Position) -> Unit,
     private val hide: () -> Unit,
-    private val screenshot: () -> Unit
+    private val screenshot: () -> Unit,
+    private val reportVisibility: (Boolean) -> Unit
 ) {
     private val size = context.resources.getDimensionPixelSize(R.dimen.button_size)
     private val attachmentReach = context.dp(24)
@@ -105,7 +106,7 @@ internal class OverlayController(
             finishPlacement(next)
         }, toggleTuck = { finishPlacement(position.copy(tucked = !position.tucked)) },
             aim = { x, y -> fan?.aim(x, y) }, releaseHeld = { fan?.release(it) },
-            cancelHeld = { if (fan != null) dismissMenu(true) }, hideButton = hide)
+            cancelHeld = { if (fan != null) dismissMenu(true) }, hideButton = hide, reportVisibility = reportVisibility)
         view.reduceMotion = reduceMotion
         view.edgeAttachment = if (saved.right) 1f else -1f
         view.dock(saved.tucked, false)

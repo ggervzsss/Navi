@@ -55,7 +55,7 @@ class SetupActivity : ComponentActivity() {
                         model.consent()
                         if (!state.enabled) openSettings()
                     }
-                }, onSettings = ::openSettings, onFavorites = { picker = true })
+                }, onSettings = ::openSettings, onFavorites = { picker = true }, onClose = ::finishAndRemoveTask)
             }
         }
     }

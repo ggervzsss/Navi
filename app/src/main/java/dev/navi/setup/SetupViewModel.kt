@@ -12,20 +12,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-data class SetupState(val settings: UserSettings? = null, val enabled: Boolean = false, val connected: Boolean = false) {
+data class SetupState(val settings: UserSettings? = null, val enabled: Boolean = false, val connected: Boolean = false,
+    val buttonVisible: Boolean = false) {
     val status get() = when {
         settings == null -> "Checking status"
         !enabled || !settings.consent -> "Not enabled"
         !settings.showButton -> "Paused"
         !connected -> "Enabled but connecting"
+        !buttonVisible -> "Button unavailable"
         else -> "On"
     }
 }
 
 class SetupViewModel(private val app: NaviApp) : ViewModel() {
     private val enabled = MutableStateFlow(false)
-    val state = combine(app.settings.settings, enabled, app.serviceConnected) { settings, enabled, connected ->
-        SetupState(settings, enabled, connected)
+    val state = combine(app.settings.settings, enabled, app.serviceConnected, app.buttonVisible) { settings, enabled, connected, visible ->
+        SetupState(settings, enabled, connected, visible)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SetupState())
 
     private val listed = MutableStateFlow<List<Favorite>?>(null)

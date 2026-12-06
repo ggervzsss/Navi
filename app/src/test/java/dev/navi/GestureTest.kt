@@ -12,13 +12,14 @@ class GestureTest {
     private val aimed = mutableListOf<Pair<Float, Float>>()
     private val releases = mutableListOf<Boolean>()
     private var cancelledHolds = 0
+    private var restores = 0
     private val input = GestureInterpreter(object : Deadlines {
         override fun schedule(at: Long, action: () -> Unit): () -> Unit {
             queue[at] = action
             return { queue.remove(at) }
         }
     }, 8f, 30f, 300, 500, commands::add, { x, y -> moves.add(x to y) }, finished::add,
-        { x, y -> aimed.add(x to y) }, releases::add, { cancelledHolds++ })
+        { x, y -> aimed.add(x to y) }, releases::add, { cancelledHolds++ }, { restores++ })
     private fun advance(time: Long) {
         while (queue.isNotEmpty() && queue.firstKey() <= time) queue.remove(queue.firstKey())!!.invoke()
     }
@@ -31,12 +32,68 @@ class GestureTest {
     @Test fun singleWaitsForConfirmation() {
         tap(0); advance(319)
         assertTrue(commands.isEmpty())
-        advance(320); advance(999)
+        advance(336)
         assertEquals(listOf(Command.Back), commands)
     }
     @Test fun slowValidDoubleSendsRecentsOnly() {
         tap(0); tap(312); advance(2000)
         assertEquals(listOf(Command.Recents), commands)
+    }
+    @Test fun timelySecondTouchDeliveredJustAfterTheDeadlineStillPairs() {
+        tap(0)
+        advance(328)
+        input.down(0f, 0f, 320)
+        input.up(0f, 0f, 360)
+        advance(1000)
+        assertEquals(listOf(Command.Recents), commands)
+    }
+    @Test fun lateSecondTouchDuringDeliveryGraceIsAnIndependentTap() {
+        tap(0)
+        tap(321)
+        advance(1000)
+        assertEquals(listOf(Command.Back, Command.Back), commands)
+    }
+    @Test fun thumbDriftDuringEitherTapDoesNotStartADrag() {
+        input.down(0f, 0f, 0)
+        input.motion(9f, 5f)
+        input.up(10f, 5f, 50)
+        input.down(15f, 5f, 200)
+        input.motion(23f, 10f)
+        input.up(25f, 11f, 250)
+        advance(1000)
+        assertEquals(listOf(Command.Recents), commands)
+        assertTrue(moves.isEmpty())
+    }
+    @Test fun restoringTapCanStartADoubleWithoutSendingBack() {
+        input.down(0f, 0f, 0, tucked = true)
+        input.up(9f, 0f, 40)
+        assertEquals(1, restores)
+        tap(320)
+        advance(1000)
+        assertEquals(listOf(Command.Recents), commands)
+    }
+    @Test fun restoringOnceOrHoldingTheTabOnlyRestoresIt() {
+        input.down(0f, 0f, 0, tucked = true)
+        input.up(0f, 0f, 30)
+        advance(1000)
+        input.down(0f, 0f, 1100, tucked = true)
+        advance(1800)
+        input.up(0f, 0f, 1850)
+        tap(1900)
+        advance(3000)
+        assertEquals(2, restores)
+        assertEquals(listOf(Command.Back), commands)
+    }
+    @Test fun draggingOrCancellingTheTabDoesNotPrimeADouble() {
+        input.down(0f, 0f, 0, tucked = true)
+        input.up(25f, 0f, 50)
+        input.down(0f, 0f, 100, tucked = true)
+        input.cancel()
+        tap(150)
+        advance(1000)
+        assertEquals(listOf(true, false), finished)
+        assertEquals(0, restores)
+        assertEquals(listOf(Command.Back), commands)
     }
     @Test fun twoSlowOrDistantTapsStaySeparate() {
         tap(0); tap(400); tap(450, 50f); advance(1000)
