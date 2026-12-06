@@ -54,6 +54,7 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                requestUnbufferedDispatch(event)
                 isPressed = true
                 drawableHotspotChanged(event.x, event.y)
                 startMove()

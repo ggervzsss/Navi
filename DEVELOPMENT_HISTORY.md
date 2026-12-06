@@ -75,3 +75,17 @@ Each script builds its variant with Gradle and installs the APK through ADB. Rel
 On the Infinix X670 running Android 13, the old installation and its data were removed. Both scripts installed their builds over wireless ADB. Both apps launched, and Android assigned each its own UID. Reinstalling each APK preserved the other app’s install path and update time.
 
 The release disclosure opened and could be canceled. The debug preferences and accessibility service selection survived the updates. The debug floating menu opened over Android Settings, dismissed with Back, and a single tap then navigated back. All 10 unit tests passed. Android lint reported 0 errors and 14 warnings.
+
+## Floating button flicker during drag
+
+Verified 2026-12-06 19:17 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> Please analyze this screen recording of me dragging the floating button around the screen. You may notice that the icon flickers and does not move smoothly. Please investigate what might be causing this issue and implement a fix.
+
+### Implementation and verification
+
+Moving the overlay could trigger an Android window-insets callback that put the button back at its saved edge while the finger was still down. Navi now keeps the finger in control of the button until release or cancellation. The button requests unbuffered touch events so it also tracks abrupt stops on diagonal drags. The phone review in the README now includes a mid-drag pause to catch this regression.
+
+On the Infinix X670 running Android 13, a recorded swipe on the old debug build showed a backward jump of about 236 pixels. On the fixed debug build, the same swipe moved toward the release edge without that jump, and the button stayed under the finger during the pause. Cancellation restored the starting position. Edge snapping, rotation, menu dismissal, and single-tap Back passed. Both updated variants were installed and the original button position was restored. All 10 unit tests passed. Lint reported 0 errors and 14 warnings.
