@@ -34,4 +34,12 @@ Use [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md) as the chronological engine
 
 After **each implementation**, report the verification results and ask: **“Would you like me to add this implementation and its corresponding development prompt to DEVELOPMENT_HISTORY.md?”** Wait for an explicit yes before editing the history. Silence or a declined entry leaves the file unchanged. Approval applies to that entry alone.
 
-Once approved, append a dated entry identifying the relevant prompt in the user’s own words, the significant change, where and how it was tested, and any material issue, fix, or remaining limitation. Preserve the original 0.2.0 handoff as a historical milestone. Keep detailed reproduction evidence in the task report and carry only the findings needed to understand the implementation into the history.
+Timestamp each approved entry with the date and time of implementation or verification. Use 24-hour Manila time in the format `YYYY-MM-DD HH:mm Asia/Manila (UTC+08:00)` and label the event. For older work, use a recorded timestamp when available. If only the date is known, mark the time as unknown.
+
+Once approved, append an entry identifying the relevant prompt in the user’s own words, the significant change, where and how it was tested, and any material issue, fix, or remaining limitation. Preserve the original 0.2.0 handoff as a historical milestone. Keep detailed reproduction evidence in the task report and carry only the findings needed to understand the implementation into the history.
+
+## Suggested commit message
+
+After every implementation, include one suggested commit message in the handoff. Put the message in its own fenced plain-text block so the user can paste it directly into a Git commit editor. Write a concise imperative subject. If several changes need explanation, add a blank line and a short body.
+
+Before drafting the message, review `git status --short`, `git diff --cached`, `git diff`, and relevant untracked files. Replace the previous suggestion with one that covers all accumulated uncommitted changes, including earlier implementations still present in the working tree or index. Recheck after a commit or push. Drop changes already committed locally, even if the commit is awaiting a push, and carry forward any work still pending after a partial commit. If the working tree and index are clean, report that there is nothing to commit.
