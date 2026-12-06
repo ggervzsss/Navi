@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
@@ -19,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -45,14 +48,15 @@ import dev.navi.overlay.NaviButton
     ), content = content)
 }
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit, onClose: () -> Unit) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 28.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Image(painterResource(R.drawable.orbital_lens), null, Modifier.size(43.dp).background(Color(0xFF232428), CircleShape))
+                    Image(painterResource(R.drawable.orbital_lens), null, Modifier.size(43.dp).background(Color(0xFF232428), CircleShape)
+                        .onGloballyPositioned { onLogoPlaced(it.boundsInRoot()) }, alpha = if (showLogo) 1f else 0f)
                     Text("Navi", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp)
                     if (state.buttonVisible) TextButton(onClick = onClose) { Text("Close setup") }
                 }

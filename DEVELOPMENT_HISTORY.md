@@ -255,3 +255,23 @@ Navi requests the display’s fastest mode on touch-down and releases it 0.6 sec
 Single tap, double tap at several spacings and from the tucked tab, slide selection of all four controls, both menu dismissal paths, tuck and restore, a mid-drag pause, and edge snapping passed over Android Settings. Setup reported On. All 25 unit tests passed, and lint reported 0 errors and 14 existing warnings. The saved preferences matched their pre-test checksum and the test screenshot was removed.
 
 Three behaviors changed with the timings. A second tap more than 250 ms after the first lift counts as a separate Back. A tap followed at once by a touch-and-drag opens Recent apps. A press held past 300 ms opens the menu. On this phone’s launcher the system kept the display at 90 Hz despite the request. The instrumented device tests, three-button navigation, rotation, and a check with real fingers were not run.
+
+## Splash intro that extends the launcher icon
+
+Debug build verified 2026-12-07 07:00 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> Can we improve the app's splash screen? Currently, it feels like the app icon is simply sitting against a black background, which makes the overall presentation feel disconnected.
+>
+> I'd like the splash screen background to feel like an extended version of the app icon itself, creating a more cohesive visual identity. We could also incorporate the particle effects used in the floating icon to make the splash screen feel more dynamic and visually engaging.
+>
+> The goal is to create a polished, immersive splash screen where the background, app icon, colors, and particle effects all feel like parts of the same design.
+
+### Implementation and verification
+
+Android’s system splash allows one flat color behind the icon. On Android 12 and later it now shows the silver lens alone on the midtone of the launcher icon’s gradient. Setup then opens with an intro whose first frame draws the lens at the same size and place. The icon’s diagonal gradient and two corner panels grow to fill the screen while 84 dashes spiral outward in the floating button’s pattern. As the scene dissolves into setup, the lens shrinks onto the header logo. The intro lasts about 0.8 seconds after the system splash and plays only on a fresh launch of setup.
+
+Frame-by-frame screen recordings on the Infinix X6895 running Android 16 showed the lens holding its size and position through the handoff and landing on the header logo. The first Reduce motion recording showed the dashes moving briefly before the setting had loaded. The intro now holds its first frame until the setting is known, and a second recording showed a still scene that fades. Opening the favorites editor and returning to an open setup screen both skipped the intro. Setup reported On, and a single tap on the floating button still sent Back.
+
+All 25 unit tests passed, and lint reported 0 errors and 14 existing warnings. Reduce motion was restored after testing and the saved preferences matched their earlier checksum. Rotation during the intro, a cold start from the launcher icon, Android 10 and 11, and the Compose setup test were not run.

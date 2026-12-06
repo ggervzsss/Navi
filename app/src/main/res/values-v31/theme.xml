@@ -1,0 +1,7 @@
+<resources>
+    <!-- The system splash allows one flat color. It is the icon field's midtone, and setup's intro grows the full field from it. -->
+    <style name="NaviTheme" parent="NaviBase">
+        <item name="android:windowSplashScreenBackground">@color/splash</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/orbital_lens</item>
+    </style>
+</resources>
