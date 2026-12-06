@@ -36,7 +36,7 @@ internal class ControlsPanel(
         val pad = resources.getDimensionPixelSize(R.dimen.panel_padding)
         body.setPadding(pad, context.dp(10), pad, context.dp(10))
         addView(body)
-        background = rounded(context.getColor(R.color.surface), resources.getDimension(R.dimen.panel_radius))
+        setBackgroundResource(R.drawable.glass_panel)
         clipToOutline = true
         render(Page.Main)
     }
@@ -58,7 +58,7 @@ internal class ControlsPanel(
         accessibilityPaneTitle = next.title
         val title = TextView(context).apply {
             text = next.title
-            textSize = 20f
+            textSize = 22f
             setTextColor(context.getColor(R.color.ink))
             setTypeface(typeface, Typeface.BOLD)
             isAccessibilityHeading = true
@@ -120,7 +120,13 @@ internal class ControlsPanel(
             setOnClickListener { click() }
         }
 
-    private fun row(label: String, icon: Int = 0, click: () -> Unit) { body.addView(action(label, icon, click)) }
+    private fun row(label: String, icon: Int = 0, click: () -> Unit) {
+        body.addView(View(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setBackgroundColor(context.getColor(R.color.line))
+        }, -1, 1)
+        body.addView(action(label, icon, click))
+    }
     private fun feedback(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     private fun stepControls(name: String, read: () -> Level?, label: (Level) -> String, change: (Int) -> String?) {

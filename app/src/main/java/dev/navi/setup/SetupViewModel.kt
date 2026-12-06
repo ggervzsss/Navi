@@ -57,5 +57,6 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
             .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == service }
     }
     suspend fun consent() = app.settings.acceptDisclosure()
+    fun reduceMotion(value: Boolean) { viewModelScope.launch { app.settings.reduceMotion(value) } }
     fun show(value: Boolean) { viewModelScope.launch { app.settings.show(value) } }
 }

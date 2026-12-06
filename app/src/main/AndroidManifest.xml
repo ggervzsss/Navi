@@ -8,7 +8,7 @@
         </intent>
     </queries>
     <application android:name=".NaviApp" android:theme="@style/NaviTheme"
-        android:allowBackup="false" android:dataExtractionRules="@xml/local_data" android:label="@string/app_name" android:icon="@drawable/launcher">
+        android:allowBackup="false" android:dataExtractionRules="@xml/local_data" android:label="@string/app_name" android:icon="@mipmap/ic_navi">
         <activity android:name=".setup.SetupActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

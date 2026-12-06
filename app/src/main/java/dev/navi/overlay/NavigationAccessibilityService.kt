@@ -69,7 +69,7 @@ class NavigationAccessibilityService : AccessibilityService() {
             { position -> scope?.launch { app.settings.move(position) } },
             { scope?.launch { app.settings.show(false) } }
         ).also { controller = it }
-        try { ui.show(saved.position, saved.favorites) } catch (_: WindowManager.BadTokenException) { controller = null }
+        try { ui.show(saved.position, saved.favorites, saved.reduceMotion) } catch (_: WindowManager.BadTokenException) { controller = null }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

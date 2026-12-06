@@ -116,9 +116,17 @@ class ControlsDeviceTest {
                 app.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
             }
             shell("am start -W --activity-clear-top -n $setup")
+            if (initial.position.tucked) click("Tucked Navi button")
             see("Navi button")
             val labels = node("Navi button")!!.actionList.map { it.label?.toString() }
             assertTrue(labels.containsAll(listOf("Back", "Recent apps", "Open menu")))
+            val control = node("Navi button")!!
+            assertTrue(control.performAction(control.actionList.single { it.label == "Tuck to edge" }.id))
+            see("Tucked Navi button")
+            val tab = node("Tucked Navi button")!!
+            assertTrue(tab.actionList.any { it.label == "Restore button" })
+            click("Tucked Navi button")
+            see("Floating button")
             menu()
             see("Brightness")
             click("Close")
@@ -130,7 +138,7 @@ class ControlsDeviceTest {
                 node("Close") == null && node("Navi button")?.isAccessibilityFocused == true
             }
         } finally {
-            runBlocking { app.settings.show(initial.showButton) }
+            runBlocking { app.settings.move(initial.position); app.settings.show(initial.showButton) }
             setServices(original)
         }
     }
@@ -169,6 +177,7 @@ class ControlsDeviceTest {
             setServices((enabled + service).distinct().joinToString(":"))
             shell("am start -W --activity-clear-top -n $setup")
             see("Floating button")
+            if (initial.position.tucked) click("Tucked Navi button")
             see("Navi button")
             val button = node("Navi button")!!
             assertTrue(button.actionList.map { it.label?.toString() }.containsAll(listOf("Back", "Recent apps", "Open menu")))
@@ -223,7 +232,7 @@ class ControlsDeviceTest {
             shell("settings put system screen_brightness $oldValue")
             shell("settings put system screen_brightness_mode $oldMode")
             shell("appops set ${app.packageName} WRITE_SETTINGS $oldPermission")
-            runBlocking { app.settings.editFavorites { initial.favorites }; app.settings.show(initial.showButton) }
+            runBlocking { app.settings.editFavorites { initial.favorites }; app.settings.move(initial.position); app.settings.show(initial.showButton) }
             setServices(savedServices)
         }
     }

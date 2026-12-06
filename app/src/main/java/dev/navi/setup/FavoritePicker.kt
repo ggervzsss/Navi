@@ -1,6 +1,7 @@
 package dev.navi.setup
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -33,7 +34,8 @@ import dev.navi.preferences.Favorite
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ToolButton(R.drawable.back, "Back to setup", true, onDone)
-                        Text("Favorite apps", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Favorite apps", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.semantics { heading() })
                     }
                     Spacer(Modifier.height(20.dp))
                     Text("In your menu", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
@@ -57,6 +59,9 @@ import dev.navi.preferences.Favorite
                     Spacer(Modifier.height(24.dp))
                     Text("Add an app", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                     OutlinedTextField(query, { query = it }, label = { Text("Search installed apps") }, singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
                     if (available == null || candidates.isEmpty()) Text(when {
                         available == null -> "Loading apps…"

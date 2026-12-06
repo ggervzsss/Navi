@@ -103,3 +103,53 @@ Test build verified 2026-12-06 19:38 Asia/Manila (UTC+08:00).
 Starting instrumentation on the Infinix X670 (Android 13) could leave Navi’s enabled accessibility service disconnected. The TalkBack test now rebinds the service during setup and checks both dismissal paths. With TalkBack active, accessibility focus returned to the floating button after tapping Close and after pressing Android Back.
 
 With Navi Debug set to Arabic (Egypt), Android reported a right-to-left layout. The button snapped 30 pixels from each physical edge, and the menu opened inward on both sides. The original accessibility settings, app language, and button position were restored. The saved preferences matched their pre-test checksum, Navi’s service was bound, and the temporary test package was removed.
+
+## Black glass redesign
+
+Build verified 2026-12-06 22:18 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+The visual references were `Navi Black Glass Interactive Concept.md` and `idea-for-app-icon.png`.
+
+> Implement this documentation file. Please note that you don't need to replicate the exact UI shown in the documentation. Instead, improve the app's overall UI/UX while following its visual direction and the Glassmorphism design language we're integrating into Navi.
+>
+> Here are the key requirements:
+>
+> - **Overall UI/UX:** Revamp Navi's appearance using an iOS-inspired Glassmorphism design, incorporating the new color palette, translucent surfaces, subtle blur effects, and refined animations.
+> - **Floating Icon:** Redesign the app icon to match the app's new visual identity while retaining the familiar concept of AssistiveTouch. It should have a distinct appearance from the actual app launcher icon, as specified in the documentation. The floating icon should have its own special animations and visual treatments as seen in the docs file.
+> - **Edge Docking Behavior:** When the user drags the floating icon all the way to either side of the screen, it should automatically tuck itself against the edge. It should partially hide while remaining accessible.
+> - **Interaction Behavior:** The floating icon should smoothly reappear when touched or dragged, with fluid transitions between its docked and expanded states.
+> - **Animations and Performance:** Ensure that all transitions, dragging interactions, and visual effects feel smooth and responsive, without flickering or unnecessary rendering delays.
+>
+> The overall goal is to give Navi a refreshed, polished, and cohesive visual identity while preserving its core AssistiveTouch functionality.
+>
+> Take a look as well on the idea app icon I've pasted since it can be a reference to the app icon that you will be making but make it fits android app icon feel.
+
+### Implementation and verification
+
+Setup, favorites, and the controls menu adopted a graphite palette with silver highlights. The translucent overlay uses gradients to suggest glass and requires no access to the screen behind it. The adaptive Android launcher icon uses a silver lens. The floating button draws drifting silver dashes and pulses on touch. Visual review caught the dashes bunching together over time, so their drift was adjusted to keep them spread across the lens.
+
+Dragging to either physical edge could tuck the control into a narrow tab with a 56 dp touch target. Touching the tab or dragging inward restored it without sending Back. Navi saved the tucked state separately from Hide and added named TalkBack actions and a Reduce motion setting.
+
+On the Infinix X670 running Android 13, tuck and restore passed on both sides. The saved dock survived rotation and Hide/Show. TalkBack focus returned to the button after menu dismissal, and Reduce motion kept the particles still after reopening setup. Across 130 measured frames of a slow drag, the button stayed visible and never moved backward. Both APKs built, 12 unit tests passed, and lint reported 0 errors and 14 existing warnings.
+
+## Edge attachment for the animated floating icon
+
+Build verified 2026-12-06 22:38 Asia/Manila (UTC+08:00).
+
+### Development prompts
+
+The user supplied two screenshots showing a control attached to the side of the screen.
+
+> Can we make the floating icon similar to this like it is kind of like attached to the side of the screen?
+
+The user clarified which part of the reference to adopt.
+
+> You do not need to copy the same exact floating icon that I've pasted, please do still use our current animated floating icon not copy the ones on the image
+
+### Implementation and verification
+
+The active button now rests flush with the nearest physical edge. A slim glass backing joins the existing round lens to the edge and fades as the button moves inward. The silver particles keep drifting while attached, and the lens keeps its touch pulse. An outward drag still tucks the button further. Placement tests cover attachment on both sides, halfway through detachment, and in the middle of the screen.
+
+On the Infinix, the debug build passed left and right attachment, tuck and restore, rotation, and a pause mid-drag. Frame comparison confirmed particle motion inside the lens while the button rested at the right edge. Single-tap Back, double-tap Recents, and the long-press menu worked from the edge. The original button position and rotation settings were restored. Both APKs built, all 13 unit tests passed, and lint reported 0 errors and 14 existing warnings. Physical verification covered the debug variant on this phone.

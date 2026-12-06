@@ -36,7 +36,8 @@ class SetupActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
             val state = model.state.collectAsStateWithLifecycle().value
             var picker by rememberSaveable { mutableStateOf(intent.action == EDIT_FAVORITES) }
@@ -49,7 +50,7 @@ class SetupActivity : ComponentActivity() {
             NaviTheme {
                 if (picker) FavoritePicker(state.settings?.favorites.orEmpty(), model.launchable.collectAsStateWithLifecycle().value,
                     onDone = { picker = false }, toggle = model::toggle, reorder = model::reorder)
-                else SetupScreen(state, model::show, onAgree = {
+                else SetupScreen(state, model::show, model::reduceMotion, onAgree = {
                     lifecycleScope.launch {
                         model.consent()
                         if (!state.enabled) openSettings()
