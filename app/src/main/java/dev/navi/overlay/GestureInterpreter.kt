@@ -3,8 +3,12 @@ package dev.navi.overlay
 import kotlin.math.hypot
 
 // Let an already-timestamped second DOWN reach the UI thread before committing Back.
-// Eligibility still uses Android's double-tap timeout and the event timestamps.
+// Eligibility still uses the double-tap window and the event timestamps.
 private const val INPUT_DELIVERY_GRACE_MS = 16L
+
+// A quick tap can roll farther than the drag slop while the fingertip flattens.
+// A deliberate drag either lasts longer than this or travels well past the wider slop.
+private const val TAP_ROLL_MS = 150L
 
 enum class Command { Back, Recents, OpenMenu }
 
@@ -31,20 +35,20 @@ class GestureInterpreter(
     // A thumb can roll slightly on the small button before lifting. Keep
     // the original slop for aiming once the long-press menu is open.
     private val dragSlop = slop * 1.5f
+    private val rollSlop = slop * 3f
     private var phase = Phase.Idle
     private var downX = 0f
     private var downY = 0f
     private var lastUp: Long? = null
     private var backPending = false
     private var downTime = 0L
-    private var second = false
     private var movedWhileHeld = false
     private var cancelHold: (() -> Unit)? = null
     private var cancelSingle: (() -> Unit)? = null
 
     fun down(x: Float, y: Float, time: Long, tucked: Boolean = false) {
         val previousUp = lastUp
-        second = !tucked && previousUp != null && time - previousUp in 0..doubleTimeout &&
+        val second = !tucked && previousUp != null && time - previousUp in 0..doubleTimeout &&
             hypot(x - downX, y - downY) <= doubleSlop
         val sendBack = backPending && !second
         clearPending()
@@ -52,6 +56,12 @@ class GestureInterpreter(
         downX = x
         downY = y
         downTime = time
+        if (second) {
+            // Recents starts on contact. The rest of this touch is ignored.
+            phase = Phase.Idle
+            command(Command.Recents)
+            return
+        }
         if (tucked) {
             phase = Phase.Restoring
             return
@@ -66,10 +76,11 @@ class GestureInterpreter(
         }
     }
 
-    fun motion(x: Float, y: Float) {
+    fun motion(x: Float, y: Float, time: Long = Long.MAX_VALUE) {
         val dx = x - downX
         val dy = y - downY
-        if ((phase == Phase.Down || phase == Phase.Restoring) && hypot(dx, dy) > dragSlop) {
+        val limit = if (time - downTime < TAP_ROLL_MS) rollSlop else dragSlop
+        if ((phase == Phase.Down || phase == Phase.Restoring) && hypot(dx, dy) > limit) {
             cancelHold?.invoke()
             phase = Phase.Drag
         }
@@ -81,7 +92,7 @@ class GestureInterpreter(
     }
 
     fun up(x: Float, y: Float, time: Long) {
-        motion(x, y)
+        motion(x, y, time)
         cancelHold?.invoke()
         val ending = phase
         phase = Phase.Idle
@@ -92,7 +103,7 @@ class GestureInterpreter(
                 restore()
                 if (time - downTime < holdTimeout) awaitSecondTap(time, sendBack = false)
             }
-            Phase.Down -> if (second) command(Command.Recents) else awaitSecondTap(time, sendBack = true)
+            Phase.Down -> awaitSecondTap(time, sendBack = true)
             else -> Unit
         }
     }

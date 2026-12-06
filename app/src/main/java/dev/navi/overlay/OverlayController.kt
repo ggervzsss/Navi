@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.os.Build
+import android.os.Looper
 import dev.navi.actions.AppShortcuts
 import dev.navi.preferences.Favorite
 import android.view.*
@@ -16,6 +17,9 @@ import android.window.OnBackInvokedDispatcher
 import dev.navi.R
 import dev.navi.preferences.Position
 import kotlin.math.roundToInt
+
+// Covers the snap, tuck, and pulse animations that follow a release.
+private const val BOOST_LINGER_MS = 600L
 
 /** Owns only the button-sized input window and, while open, a focusable menu window. */
 internal class OverlayController(
@@ -32,6 +36,7 @@ internal class OverlayController(
     private val attachmentReach = context.dp(24)
     private var button: NaviButton? = null
     private var fan: FanMenu? = null
+    private var fanCache: FanMenu? = null
     private var panel: ControlsPanel? = null
     private var favorites: List<Favorite> = emptyList()
     private var position = Position()
@@ -41,6 +46,22 @@ internal class OverlayController(
     private var settle: ValueAnimator? = null
     private var dragBounds: Travel? = null
     private val buttonParams = params(size, size, false).apply { title = "Navi button" }
+    // The fastest mode at the current resolution, or 0 when the display has a single refresh rate.
+    @Suppress("DEPRECATION")
+    private val peakModeId = wm.defaultDisplay.run {
+        val sameSize = supportedModes.filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+        val fastest = sameSize.maxByOrNull { it.refreshRate }
+        if (fastest == null || sameSize.all { it.refreshRate >= fastest.refreshRate - 1f }) 0 else fastest.modeId
+    }
+    private val relax = Runnable { boost(false) }
+
+    /** Requests the display's fastest mode while Navi is being touched or is animating. */
+    private fun boost(on: Boolean) {
+        val id = if (on) peakModeId else 0
+        if (buttonParams.preferredDisplayModeId == id) return
+        buttonParams.preferredDisplayModeId = id
+        button?.takeIf { it.isAttachedToWindow }?.let { wm.updateViewLayout(it, buttonParams) }
+    }
 
     private fun params(w: Int, h: Int, focusable: Boolean) = WindowManager.LayoutParams(
         w, h, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -87,6 +108,8 @@ internal class OverlayController(
         val view = NaviButton(context, { action ->
             if (action == Command.OpenMenu) openMenu() else navigate(action)
         }, startMove = {
+            button?.removeCallbacks(relax)
+            boost(true)
             downX = buttonParams.x
             downY = buttonParams.y
         }, move = { dx, dy ->
@@ -106,13 +129,16 @@ internal class OverlayController(
             finishPlacement(next)
         }, toggleTuck = { finishPlacement(position.copy(tucked = !position.tucked)) },
             aim = { x, y -> fan?.aim(x, y) }, releaseHeld = { fan?.release(it) },
-            cancelHeld = { if (fan != null) dismissMenu(true) }, hideButton = hide, reportVisibility = reportVisibility)
+            cancelHeld = { if (fan != null) dismissMenu(true) },
+            endTouch = { button?.postDelayed(relax, BOOST_LINGER_MS) }, hideButton = hide, reportVisibility = reportVisibility)
         view.reduceMotion = reduceMotion
         view.edgeAttachment = if (saved.right) 1f else -1f
         view.dock(saved.tucked, false)
         place()
         wm.addView(view, buttonParams)
         button = view
+        // Build the menu before the first hold needs it.
+        Looper.myQueue().addIdleHandler { if (button === view && fanCache == null) fanCache = newFan(view); false }
         view.setOnApplyWindowInsetsListener { v, insets ->
             if (dragBounds == null) v.post { if (button === v) place() }
             insets
@@ -159,9 +185,12 @@ internal class OverlayController(
         val anchor = button ?: return
         if (fan != null) return
         dismissMenu(false)
-        val menu = FanMenu(context, anchor, position.right, ::selectAction) { dismissMenu(true) }
+        val menu = fanCache ?: newFan(anchor).also { fanCache = it }
+        menu.reset(position.right)
         wm.addView(menu, params(-1, -1, true).apply { title = "Navi controls" })
         fan = menu
+        menu.animate().cancel()
+        menu.alpha = 1f
         if (anchor.motionAllowed) {
             menu.alpha = .5f
             menu.animate().alpha(1f).setDuration(100).start()
@@ -169,6 +198,8 @@ internal class OverlayController(
         menu.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         bindBack(menu)
     }
+
+    private fun newFan(anchor: NaviButton) = FanMenu(context, anchor, position.right, ::selectAction) { dismissMenu(true) }
 
     private fun selectAction(action: FanAction) {
         dismissMenu(false)
@@ -235,6 +266,9 @@ internal class OverlayController(
         settle?.cancel()
         dragBounds = null
         val old = button
+        old?.removeCallbacks(relax)
+        buttonParams.preferredDisplayModeId = 0
+        fanCache = null
         button = null
         old?.let { it.cancelInput(); wm.removeViewImmediate(it) }
     }

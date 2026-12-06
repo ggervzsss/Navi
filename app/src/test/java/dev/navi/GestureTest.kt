@@ -130,12 +130,31 @@ class GestureTest {
         assertEquals(listOf(Command.OpenMenu, Command.OpenMenu), commands)
     }
 
-    @Test fun dragCancelsSecondTapAndHold() {
-        tap(0); input.down(1f, 1f, 100); input.motion(20f, 1f); advance(900)
+    @Test fun dragCancelsHoldAndSendsNoNavigation() {
+        input.down(1f, 1f, 100); input.motion(20f, 1f); advance(900)
         input.up(30f, 1f, 950); advance(1400)
         assertTrue(commands.isEmpty())
         assertEquals(29f to 0f, moves.last())
         assertEquals(listOf(true), finished)
+    }
+    @Test fun secondTouchOpensRecentsOnContactAndTheRestOfItIsIgnored() {
+        tap(0); input.down(1f, 1f, 100)
+        assertEquals(listOf(Command.Recents), commands)
+        input.motion(40f, 1f, 150); advance(900); input.up(60f, 1f, 950); advance(1400)
+        assertEquals(listOf(Command.Recents), commands)
+        assertTrue(moves.isEmpty())
+        assertTrue(finished.isEmpty())
+    }
+    @Test fun quickTapThatRollsPastTheDragSlopIsStillATap() {
+        input.down(0f, 0f, 0); input.motion(14f, 10f, 30); input.up(16f, 12f, 70); advance(1000)
+        assertEquals(listOf(Command.Back), commands)
+        assertTrue(moves.isEmpty())
+    }
+    @Test fun sameRollAfterTheTapIntervalOrAFastFlickIsADrag() {
+        input.down(0f, 0f, 0); input.motion(14f, 10f, 200); input.up(16f, 12f, 260)
+        input.down(0f, 0f, 1000); input.motion(30f, 0f, 1030); input.up(60f, 0f, 1060); advance(2000)
+        assertTrue(commands.isEmpty())
+        assertEquals(listOf(true, true), finished)
     }
     @Test fun cancellationDiscardsPendingTapsHoldsAndDrags() {
         tap(0); input.cancel(); advance(500)

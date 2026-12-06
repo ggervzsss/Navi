@@ -18,6 +18,11 @@ import android.widget.ImageButton
 import dev.navi.R
 import kotlin.math.roundToInt
 
+// Back waits this long for a second tap, so the window is capped below Android's 300 ms default.
+private const val DOUBLE_TAP_WINDOW_MS = 250L
+// The idle drift moves under five pixels a second. Faster redraws only cost power.
+private const val IDLE_FRAME_MS = 80L
+
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
@@ -25,7 +30,7 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
     private val startMove: () -> Unit = {}, private val move: (Float, Float) -> Unit = { _, _ -> },
     private val finishMove: (Boolean) -> Unit = {}, private val toggleTuck: (() -> Unit)? = null,
     aim: (Float, Float) -> Unit = { _, _ -> }, releaseHeld: (Boolean) -> Unit = {},
-    cancelHeld: () -> Unit = {}, private val hideButton: (() -> Unit)? = null,
+    cancelHeld: () -> Unit = {}, private val endTouch: () -> Unit = {}, private val hideButton: (() -> Unit)? = null,
     private val reportVisibility: ((Boolean) -> Unit)? = null) : ImageButton(context) {
     private val main = Handler(Looper.getMainLooper())
     private val config = ViewConfiguration.get(context)
@@ -49,6 +54,7 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
     private var morph: ValueAnimator? = null
     private var pulseStart = -1000L
     private val epoch = SystemClock.uptimeMillis()
+    private val drift = Runnable { invalidate() }
     private val animationSettings = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
             if (!motionAllowed) morph?.end()
@@ -62,7 +68,9 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
             return { main.removeCallbacks(runnable) }
         }
     }, config.scaledTouchSlop.toFloat(), config.scaledDoubleTapSlop.toFloat(),
-        ViewConfiguration.getDoubleTapTimeout().toLong(), ViewConfiguration.getLongPressTimeout().toLong(),
+        minOf(ViewConfiguration.getDoubleTapTimeout().toLong(), DOUBLE_TAP_WINDOW_MS),
+        // Three quarters of the system hold time: 300 ms by default, and longer if the user lengthened it.
+        ViewConfiguration.getLongPressTimeout() * 3L / 4,
         command, move, finishMove, aim, releaseHeld, cancelHeld, restore = { toggleTuck?.invoke() })
 
     init {
@@ -99,7 +107,9 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
         art.draw(canvas, width, height, amount, edgeAttachment, if (active) (now - epoch) / 1000f else 0f,
             pulse, isFocused && !isInTouchMode)
         if (active && isShown && windowVisibility == VISIBLE && amount < 1f) {
-            if (pulse > 0) postInvalidateOnAnimation() else postInvalidateDelayed(50)
+            // Every draw re-arms the drift, so keep a single pending callback however many draws occur.
+            removeCallbacks(drift)
+            if (pulse > 0) postInvalidateOnAnimation() else postDelayed(drift, IDLE_FRAME_MS)
         }
     }
 
@@ -115,9 +125,9 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
                 input.down(x, y, event.eventTime, tucked)
                 if (tucked) dock(false, true)
             }
-            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) input.motion(x, y)
-            MotionEvent.ACTION_UP -> input.up(x, y, event.eventTime)
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> cancelInput()
+            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) input.motion(x, y, event.eventTime)
+            MotionEvent.ACTION_UP -> { input.up(x, y, event.eventTime); endTouch() }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> { cancelInput(); endTouch() }
         }
         return true
     }
@@ -138,6 +148,7 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
         reportVisibility?.invoke(false)
         context.contentResolver.unregisterContentObserver(animationSettings)
         cancelInput()
+        removeCallbacks(drift)
         morph?.cancel()
         super.onDetachedFromWindow()
     }

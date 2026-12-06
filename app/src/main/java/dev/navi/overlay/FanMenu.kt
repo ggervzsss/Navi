@@ -24,7 +24,7 @@ internal enum class FanAction(val label: String, val icon: Int, val page: Contro
 /** The button keeps the original pointer stream. Taps and accessibility clicks use the same targets. */
 @SuppressLint("ViewConstructor") // Created by the overlay controller with a live anchor.
 internal class FanMenu(
-    context: Context, private val anchor: NaviButton, private val right: Boolean,
+    context: Context, private val anchor: NaviButton, var right: Boolean,
     private val choose: (FanAction) -> Unit, private val close: () -> Unit
 ) : FrameLayout(context) {
     private val diameter = context.dp(52)
@@ -139,6 +139,12 @@ internal class FanMenu(
         caption.text = next?.label
         caption.visibility = if (next == null) INVISIBLE else VISIBLE
         requestLayout()
+    }
+
+    /** The controller reuses one menu. Call before each attach. */
+    fun reset(right: Boolean) {
+        this.right = right
+        highlight(null)
     }
 
     fun release(moved: Boolean) {
