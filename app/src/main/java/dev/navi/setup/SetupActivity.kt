@@ -47,6 +47,9 @@ class SetupActivity : ComponentActivity() {
                 onPauseOrDispose { }
             }
             BackHandler(picker) { picker = false }
+            // The intro belongs to a fresh launch of setup. It is skipped when the menu opens the favorites editor.
+            var intro by rememberSaveable { mutableStateOf(savedInstanceState == null && intent.action != EDIT_FAVORITES) }
+            var logo by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
             NaviTheme {
                 if (picker) FavoritePicker(state.settings?.favorites.orEmpty(), model.launchable.collectAsStateWithLifecycle().value,
                     onDone = { picker = false }, toggle = model::toggle, reorder = model::reorder)
@@ -55,7 +58,10 @@ class SetupActivity : ComponentActivity() {
                         model.consent()
                         if (!state.enabled) openSettings()
                     }
-                }, onSettings = ::openSettings, onFavorites = { picker = true }, onClose = ::finishAndRemoveTask)
+                }, onSettings = ::openSettings, onFavorites = { picker = true }, onClose = ::finishAndRemoveTask, onLogoPlaced = { logo = it },
+                    // The intro lens lands here and becomes the logo.
+                    showLogo = !intro || state.settings?.reduceMotion == true)
+                if (intro) SplashIntro(state.settings?.reduceMotion, logo) { intro = false }
             }
         }
     }
