@@ -89,3 +89,17 @@ Verified 2026-12-06 19:17 Asia/Manila (UTC+08:00).
 Moving the overlay could trigger an Android window-insets callback that put the button back at its saved edge while the finger was still down. Navi now keeps the finger in control of the button until release or cancellation. The button requests unbuffered touch events so it also tracks abrupt stops on diagonal drags. The phone review in the README now includes a mid-drag pause to catch this regression.
 
 On the Infinix X670 running Android 13, a recorded swipe on the old debug build showed a backward jump of about 236 pixels. On the fixed debug build, the same swipe moved toward the release edge without that jump, and the button stayed under the finger during the pause. Cancellation restored the starting position. Edge snapping, rotation, menu dismissal, and single-tap Back passed. Both updated variants were installed and the original button position was restored. All 10 unit tests passed. Lint reported 0 errors and 14 warnings.
+
+## TalkBack focus and right-to-left edge snapping
+
+Test build verified 2026-12-06 19:38 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> Go ahead and test TalkBack focus after the menu closes and edge snapping in right-to-left mode on my Infinix. Fix any issues you find and restore my phone’s settings afterward.
+
+### Implementation and verification
+
+Starting instrumentation on the Infinix X670 (Android 13) could leave Navi’s enabled accessibility service disconnected. The TalkBack test now rebinds the service during setup and checks both dismissal paths. With TalkBack active, accessibility focus returned to the floating button after tapping Close and after pressing Android Back.
+
+With Navi Debug set to Arabic (Egypt), Android reported a right-to-left layout. The button snapped 30 pixels from each physical edge, and the menu opened inward on both sides. The original accessibility settings, app language, and button position were restored. The saved preferences matched their pre-test checksum, Navi’s service was bound, and the temporary test package was removed.
