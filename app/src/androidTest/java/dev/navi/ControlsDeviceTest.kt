@@ -4,9 +4,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.content.ComponentName
 import android.view.accessibility.AccessibilityManager
+import android.graphics.Rect
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -83,7 +86,33 @@ class ControlsDeviceTest {
             val action = button.actionList.singleOrNull { it.label == "Open menu" }
             action != null && button.performAction(action.id)
         }
-        see("Navi controls")
+        see("Screenshot")
+    }
+
+    private fun slideFromButton(label: String) {
+        fun bounds(name: String) = Rect().also { node(name)!!.getBoundsInScreen(it) }
+        val start = bounds("Navi button")
+        val downTime = SystemClock.uptimeMillis()
+        fun touch(action: Int, at: Rect) {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action,
+                at.exactCenterX(), at.exactCenterY(), 0)
+            try {
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                assertTrue(automation.injectInputEvent(event, true))
+            } finally {
+                event.recycle()
+            }
+        }
+        touch(MotionEvent.ACTION_DOWN, start)
+        val target = try {
+            see("Screenshot")
+            bounds(label)
+        } catch (failure: Throwable) {
+            touch(MotionEvent.ACTION_CANCEL, start)
+            throw failure
+        }
+        touch(MotionEvent.ACTION_MOVE, target)
+        touch(MotionEvent.ACTION_UP, target)
     }
 
     private fun setServices(value: String) {
@@ -181,9 +210,7 @@ class ControlsDeviceTest {
             see("Navi button")
             val button = node("Navi button")!!
             assertTrue(button.actionList.map { it.label?.toString() }.containsAll(listOf("Back", "Recent apps", "Open menu")))
-            menu()
-            see("Media volume")
-            click("Brightness")
+            slideFromButton("Brightness")
             see("Display settings")
             shell("input keyevent KEYCODE_BACK")
             waitUntil("Back must close the panel") { node("All controls") == null }
@@ -220,8 +247,8 @@ class ControlsDeviceTest {
             assertNotNull(display.change(25))
             assertEquals("1", shell("settings get system screen_brightness_mode"))
 
-            menu()
-            click("Hide button")
+            val floating = node("Navi button")!!
+            assertTrue(floating.performAction(floating.actionList.single { it.label == "Hide button" }.id))
             waitUntil("Hide should remove the overlay") { node("Navi button") == null }
             shell("input keyevent KEYCODE_BACK")
             see("Paused")

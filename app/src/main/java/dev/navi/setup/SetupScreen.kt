@@ -64,7 +64,7 @@ import dev.navi.overlay.NaviButton
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 GestureRow(Command.Recents, "Double tap", "Recent apps")
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                GestureRow(Command.OpenMenu, "Long press", "Controls menu")
+                GestureRow(Command.OpenMenu, "Long press", "Slide to a control")
                 Spacer(Modifier.height(16.dp))
                 Practice(state.settings?.reduceMotion == true)
                 Spacer(Modifier.height(14.dp))
@@ -95,7 +95,7 @@ import dev.navi.overlay.NaviButton
     }
     if (disclosure) AlertDialog(
         onDismissRequest = { disclosure = false }, title = { Text("Allow accessibility access?") },
-        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run Back or Recent apps when you use it. It handles touches on its own controls. It does not read screen content, record touches in other apps, or collect or share activity data.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
+        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run Back, Recent apps, or Android’s screenshot action when you choose them. It handles touches on its own controls. It does not read screen content, record touches in other apps, or collect or share activity data.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
         confirmButton = { TextButton(onClick = { disclosure = false; onAgree() }) { Text("Agree and continue") } },
         dismissButton = { TextButton(onClick = { disclosure = false }) { Text("Cancel") } }
     )
@@ -205,7 +205,7 @@ import dev.navi.overlay.NaviButton
             NaviButton(context, { response = when (it) {
                 Command.Back -> "Single tap recognized. Back."
                 Command.Recents -> "Double tap recognized. Recent apps."
-                Command.OpenMenu -> "Long press recognized. Controls menu."
+                Command.OpenMenu -> "Long press recognized. On the floating button, slide to a control and lift."
             } }).apply { contentDescription = "Practice Navi button" }
         }, update = { it.reduceMotion = reduceMotion }, modifier = Modifier.size(dimensionResource(R.dimen.button_size)))
     }

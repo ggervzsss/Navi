@@ -24,7 +24,9 @@ internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density)
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class NaviButton(context: Context, private val command: (Command) -> Unit,
     private val startMove: () -> Unit = {}, private val move: (Float, Float) -> Unit = { _, _ -> },
-    private val finishMove: (Boolean) -> Unit = {}, private val toggleTuck: (() -> Unit)? = null) : ImageButton(context) {
+    private val finishMove: (Boolean) -> Unit = {}, private val toggleTuck: (() -> Unit)? = null,
+    aim: (Float, Float) -> Unit = { _, _ -> }, releaseHeld: (Boolean) -> Unit = {},
+    cancelHeld: () -> Unit = {}, private val hideButton: (() -> Unit)? = null) : ImageButton(context) {
     private val main = Handler(Looper.getMainLooper())
     private val config = ViewConfiguration.get(context)
     private val art = ParticleGlass()
@@ -65,7 +67,7 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
         }
     }, config.scaledTouchSlop.toFloat(), config.scaledDoubleTapSlop.toFloat(),
         ViewConfiguration.getDoubleTapTimeout().toLong(), ViewConfiguration.getLongPressTimeout().toLong(),
-        command, move, finishMove)
+        command, move, finishMove, aim, releaseHeld, cancelHeld)
 
     init {
         contentDescription = "Navi button"
@@ -158,6 +160,7 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
         super.onInitializeAccessibilityNodeInfo(info)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,
             if (tucked) "Restore button" else "Back"))
+        if (hideButton != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_hide, "Hide button"))
         if (!tucked) {
             info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_recents, "Recent apps"))
             info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_menu, "Open menu"))
@@ -166,6 +169,9 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (action == R.id.action_hide && hideButton != null) {
+            cancelInput(); hideButton.invoke(); return true
+        }
         if (action == R.id.action_tuck && !tucked && toggleTuck != null) {
             cancelInput(); toggleTuck.invoke(); return true
         }

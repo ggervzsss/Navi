@@ -17,7 +17,10 @@ class GestureInterpreter(
     private val holdTimeout: Long,
     private val command: (Command) -> Unit,
     private val move: (dx: Float, dy: Float) -> Unit,
-    private val finishMove: (save: Boolean) -> Unit
+    private val finishMove: (save: Boolean) -> Unit,
+    private val aim: (Float, Float) -> Unit = { _, _ -> },
+    private val releaseHeld: (moved: Boolean) -> Unit = {},
+    private val cancelHeld: () -> Unit = {}
 ) {
     private enum class Phase { Idle, Down, Drag, Held }
     private var phase = Phase.Idle
@@ -25,6 +28,7 @@ class GestureInterpreter(
     private var downY = 0f
     private var lastUp: Long? = null
     private var second = false
+    private var movedWhileHeld = false
     private var cancelHold: (() -> Unit)? = null
     private var cancelSingle: (() -> Unit)? = null
 
@@ -40,6 +44,7 @@ class GestureInterpreter(
         cancelHold = deadlines.schedule(time + holdTimeout) {
             if (phase == Phase.Down) {
                 phase = Phase.Held
+                movedWhileHeld = false
                 command(Command.OpenMenu)
             }
         }
@@ -53,6 +58,10 @@ class GestureInterpreter(
             phase = Phase.Drag
         }
         if (phase == Phase.Drag) move(dx, dy)
+        if (phase == Phase.Held) {
+            if (hypot(dx, dy) > slop) movedWhileHeld = true
+            aim(x, y)
+        }
     }
 
     fun up(x: Float, y: Float, time: Long) {
@@ -62,6 +71,7 @@ class GestureInterpreter(
         phase = Phase.Idle
         when (ending) {
             Phase.Drag -> finishMove(true)
+            Phase.Held -> releaseHeld(movedWhileHeld)
             Phase.Down -> if (second) command(Command.Recents) else {
                 lastUp = time
                 cancelSingle = deadlines.schedule(time + doubleTimeout) {
@@ -78,9 +88,10 @@ class GestureInterpreter(
         cancelHold?.invoke()
         cancelHold = null
         clearPending()
-        val wasDragging = phase == Phase.Drag
+        val ending = phase
         phase = Phase.Idle
-        if (wasDragging) finishMove(false)
+        if (ending == Phase.Drag) finishMove(false)
+        if (ending == Phase.Held) cancelHeld()
     }
 
     private fun clearPending() {

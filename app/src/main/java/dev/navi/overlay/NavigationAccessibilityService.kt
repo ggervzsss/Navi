@@ -67,7 +67,11 @@ class NavigationAccessibilityService : AccessibilityService() {
                 }
             },
             { position -> scope?.launch { app.settings.move(position) } },
-            { scope?.launch { app.settings.show(false) } }
+            { scope?.launch { app.settings.show(false) } },
+            {
+                if (unlocked() && !performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT))
+                    Toast.makeText(this, "Screenshot is unavailable on this screen.", Toast.LENGTH_SHORT).show()
+            }
         ).also { controller = it }
         try { ui.show(saved.position, saved.favorites, saved.reduceMotion) } catch (_: WindowManager.BadTokenException) { controller = null }
     }
