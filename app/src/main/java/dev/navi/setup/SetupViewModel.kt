@@ -5,6 +5,8 @@ import android.content.ComponentName
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.navi.NaviApp
+import dev.navi.actions.Gesture
+import dev.navi.actions.NaviAction
 import dev.navi.overlay.NavigationAccessibilityService
 import dev.navi.preferences.UserSettings
 import dev.navi.preferences.Favorite
@@ -59,6 +61,13 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
             .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == service }
     }
     suspend fun consent() = app.settings.acceptDisclosure()
+    fun setMenuLayout(layout: Map<NaviAction, Int>) {
+        viewModelScope.launch { app.settings.setMenuLayout(layout) }
+    }
+    fun setMenuActions(actions: List<NaviAction>) {
+        viewModelScope.launch { app.settings.setMenuActions(actions) }
+    }
+    fun assign(gesture: Gesture, action: NaviAction) { viewModelScope.launch { app.settings.assign(gesture, action) } }
     fun reduceMotion(value: Boolean) { viewModelScope.launch { app.settings.reduceMotion(value) } }
     fun show(value: Boolean) { viewModelScope.launch { app.settings.show(value) } }
 }

@@ -16,9 +16,11 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
 import dev.navi.R
+import dev.navi.actions.Gesture
+import dev.navi.actions.defaultGestures
 import kotlin.math.roundToInt
 
-// Back waits this long for a second tap, so the window is capped below Android's 300 ms default.
+// A single tap waits this long for a second tap, so the window is capped below Android's 300 ms default.
 private const val DOUBLE_TAP_WINDOW_MS = 250L
 // The idle drift moves under five pixels a second. Faster redraws only cost power.
 private const val IDLE_FRAME_MS = 80L
@@ -26,12 +28,19 @@ private const val IDLE_FRAME_MS = 80L
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
-class NaviButton(context: Context, private val command: (Command) -> Unit,
+class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
     private val startMove: () -> Unit = {}, private val move: (Float, Float) -> Unit = { _, _ -> },
     private val finishMove: (Boolean) -> Unit = {}, private val toggleTuck: (() -> Unit)? = null,
     aim: (Float, Float) -> Unit = { _, _ -> }, releaseHeld: (Boolean) -> Unit = {},
     cancelHeld: () -> Unit = {}, private val endTouch: () -> Unit = {}, private val hideButton: (() -> Unit)? = null,
     private val reportVisibility: ((Boolean) -> Unit)? = null) : ImageButton(context) {
+    var gestures = defaultGestures
+        set(value) {
+            if (field == value) return
+            field = value
+            sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+        }
+
     private val main = Handler(Looper.getMainLooper())
     private val config = ViewConfiguration.get(context)
     private val art = ParticleGlass()
@@ -71,14 +80,14 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
         minOf(ViewConfiguration.getDoubleTapTimeout().toLong(), DOUBLE_TAP_WINDOW_MS),
         // Three quarters of the system hold time: 300 ms by default, and longer if the user lengthened it.
         ViewConfiguration.getLongPressTimeout() * 3L / 4,
-        command, move, finishMove, aim, releaseHeld, cancelHeld, restore = { toggleTuck?.invoke() })
+        onGesture, move, finishMove, aim, releaseHeld, cancelHeld, restore = { toggleTuck?.invoke() })
 
     init {
         contentDescription = "Navi button"
         isFocusable = true
         background = null
         stateListAnimator = null
-        setOnClickListener { cancelInput(); if (tucked) toggleTuck?.invoke() else command(Command.Back) }
+        setOnClickListener { cancelInput(); if (tucked) toggleTuck?.invoke() else onGesture(Gesture.SingleTap) }
     }
 
     fun dock(value: Boolean, animate: Boolean) {
@@ -156,11 +165,11 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,
-            if (tucked) "Restore button" else "Back"))
+            if (tucked) "Restore button" else gestures.getValue(Gesture.SingleTap).label))
         if (hideButton != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_hide, "Hide button"))
         if (!tucked) {
-            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_recents, "Recent apps"))
-            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_menu, "Open menu"))
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_double_tap, gestures.getValue(Gesture.DoubleTap).label))
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_hold, gestures.getValue(Gesture.Hold).label))
             if (toggleTuck != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_tuck, "Tuck to edge"))
         }
     }
@@ -173,13 +182,13 @@ class NaviButton(context: Context, private val command: (Command) -> Unit,
             cancelInput(); toggleTuck.invoke(); return true
         }
         val selected = when (action) {
-            R.id.action_recents -> Command.Recents
-            R.id.action_menu -> Command.OpenMenu
+            R.id.action_double_tap -> Gesture.DoubleTap
+            R.id.action_hold -> Gesture.Hold
             else -> return super.performAccessibilityAction(action, arguments)
         }
         if (tucked) return false
         cancelInput()
-        command(selected)
+        onGesture(selected)
         return true
     }
 }

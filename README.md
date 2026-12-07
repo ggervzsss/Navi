@@ -1,6 +1,6 @@
 # Navi
 
-Navi is an offline Kotlin Android app for one-handed navigation. Tap its floating button for Back, double-tap for Recent apps, or hold it to open a fan of four controls. Release after dragging to attach the button flush to the nearest edge. A slim glass backing joins the animated particle button to the edge and fades away as you pull it inward. Drag all the way to a physical edge to tuck the glass button into a narrow tab. Tap the tab once to restore it, double-tap it to restore it and open Recent apps, or drag it inward to reposition it. Android reconnects the enabled service after unlock and Navi restores the saved visibility, tucked state, side, and relative height.
+Navi is an offline Kotlin Android app for one-handed navigation. By default, tap its floating button for Back, double-tap for Recent apps, or touch and hold to open the controls menu. In setup, tap any row under **Gestures** to change its action. Each gesture can open the menu or run any of its eight controls. Release after dragging to attach the button flush to the nearest edge. A slim glass backing joins the animated particle button to the edge and fades away as you pull it inward. Drag all the way to a physical edge to tuck the glass button into a narrow tab. Tap the tab once to restore it, double-tap it to restore it and run the assigned double-tap action, or drag it inward to reposition it. Android reconnects the enabled service after unlock and Navi restores the saved visibility, tucked state, side, and relative height.
 
 ## Build and install
 
@@ -32,26 +32,32 @@ If the service stays enabled but the button is missing after a swipe, turn off *
 
 ## Controls and favorite apps
 
-Hold the floating button on either edge, slide to highlight an icon, then lift to select it. Lift over empty space after sliding to cancel. You can also lift without moving and tap an icon. Volume, brightness, and favorite apps open near the bottom center. **All controls** reopens the fan.
+With the default touch-and-hold assignment, hold the floating button on either edge, slide to highlight an icon, then lift to select it. Lift over empty space after sliding to cancel. You can also lift without moving and tap an icon. Volume, brightness, and favorite apps open near the bottom center. **All controls** reopens the fan. In setup, choose **Open menu actions**, check the controls you want, and tap **Save**. Choose one or more actions, or use **Select all** to restore all eight. Gesture assignments can still run a hidden action directly.
+
+In **Menu layout**, drag a visible action to a nearby spot, or tap the action and then its destination. Occupied spots swap. **Save** applies the arrangement, and **Reset to automatic** followed by **Save** restores the automatic arc. Dotted lines connect the button to each visible action and brighten when you aim at it. Positions mirror when the button changes edges and adjust near corners. Hiding and showing an action keeps its saved position.
 
 - **Media volume** shows the current media stream level. Lower and Raise change one step and report device limits.
 - **Brightness** offers Android’s Display settings. Direct adjustment requires manual brightness and the optional **Modify system settings** grant. Choose **Allow direct control** to visit the system permission page. Reopen the menu afterward. Adaptive brightness remains under Android’s control.
 - **Favorite apps** in setup lets you search launchable apps, add or remove shortcuts and move each one up or down. Hold the floating button and choose **Favorite apps** to launch a selection. An unavailable shortcut stays removable through **Edit favorites**.
 - **Screenshot** asks Android to capture the current screen. Navi briefly hides its overlay. Android handles the image, save location, and any restrictions on protected screens.
-- Tap the floating button or the space outside the icons to dismiss the fan. The panel’s Close control and Android Back both dismiss it. With TalkBack, the button exposes named Back, Recent apps, Open menu and Tuck to edge actions. Activate the tucked button to restore it.
+- **Recent apps** opens Android’s overview. **Back** navigates in the underlying app.
+- **Power** opens Android’s system power menu. Choose Power off or Restart there when the device offers it.
+- **Lock screen** uses Android’s accessibility lock action to turn off the display and lock the device.
+- Tap the floating button or the space outside the icons to dismiss the fan. The panel’s Close control and Android Back both dismiss it. With TalkBack, the button exposes the assigned action names and Tuck to edge. Activate the tucked button to restore it.
 
 ## Phone review
 
-Run the following checks with gesture navigation and three-button navigation. Record phone brand, OS version, navigation mode and any failures.
+Start with the default gesture assignments. Run the following checks with gesture navigation and three-button navigation. Record phone brand, OS version, navigation mode and any failures.
 
 - Open two levels of Android Settings. Tap Navi once and wait. Exactly one level should close. Double-tap it from a nested page, including taps with a little finger drift, a pair about a quarter second apart, and a pair starting on the tucked tab. Recent apps should open once, on the second touch. A quick tap that rolls a few millimeters should still count as a tap. Return to Settings and verify the original nested page is still open.
+- Assign each gesture a different action, reopen setup and verify the selections. Check the practice button and the live overlay, then restore the defaults.
 - Hold Navi, slide to each control, and release. Check the selected panel or saved screenshot. Hold again, lift in place, then tap the floating button to close the fan. Repeat with Android Back. The underlying page should stay in place. Touches outside the collapsed button should operate the underlying app.
 - Drag slowly toward the opposite edge. Pause in the middle for one second with your finger still down. The button should stay under your finger throughout the pause. Continue dragging and release near the other edge. The button should snap there only after release. Rotate and return to portrait to confirm it stays inside the display at the saved relative height. A drag or interrupted touch should never issue navigation.
 - On a high-refresh phone, run `adb shell dumpsys display | grep mActiveSfDisplayMode` while holding or dragging the button over an app that permits the fastest mode. It should report the display’s peak rate, and the normal rate about a second after release. After several drags, leave the button idle and run `adb shell dumpsys gfxinfo app.navi.android.debug reset`, wait ten seconds, then check `Total frames rendered` in `adb shell dumpsys gfxinfo app.navi.android.debug`. It should stay near 12 frames a second.
 - Close setup, then open Navi from the launcher. The splash lens should stay the same size and place as setup takes over, the dashes should spiral outward across the icon’s field, and the lens should land on the header logo. With Reduce motion on, the scene should appear still and fade. Opening Edit favorites from the floating menu should skip the intro.
 - With the button showing, swipe Navi’s card away in Recents. Open a nested Android Settings page without reopening Navi. Long-press the floating button, dismiss the menu, then tap the button to go back one page. Reopen setup and verify that its status matches the button.
 - Lock and unlock the device. The active button should return in the saved position only after unlock. Repeat after a normal reboot without opening setup. Repeat with the button paused and with access disabled. In both cases it should stay hidden.
-- With TalkBack, focus the button and use its named Back, Recent apps, Open menu and Tuck to edge actions. Activate the tucked button to restore it. Check menu reading order and focus return after closing. Enlarge system text and confirm setup remains scrollable and actions remain reachable.
+- With TalkBack, focus the button and use the assigned actions and Tuck to edge. Activate the tucked button to restore it. Check menu reading order and focus return after closing. Enlarge system text and confirm setup remains scrollable and actions remain reachable.
 - Treat Force Stop separately. Verify manual recovery. Repeat release checks on a second physical Android brand.
 
 ## Automated checks

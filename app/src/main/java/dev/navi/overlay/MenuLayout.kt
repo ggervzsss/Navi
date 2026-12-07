@@ -1,0 +1,98 @@
+package dev.navi.overlay
+
+import dev.navi.actions.NaviAction
+import dev.navi.actions.allMenuActions
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Stable IDs keep saved upper, lower, and inward placements when the fan changes shape. */
+internal object MenuSlots {
+    data class Spot(val id: Int, val inward: Int, val down: Int, val label: String)
+
+    // Clockwise down the outer arc, followed by three nearer alternatives.
+    val spots = listOf(
+        Spot(0, 18, -178, "Highest"), Spot(1, 78, -163, "High"),
+        Spot(4, 131, -123, "Upper"), Spot(5, 168, -69, "Upper middle"),
+        Spot(8, 182, 0, "Middle"), Spot(11, 168, 69, "Lower middle"),
+        Spot(10, 131, 123, "Lower"), Spot(13, 78, 163, "Low"), Spot(12, 18, 178, "Lowest"),
+        Spot(3, 50, -75, "Near upper"), Spot(7, 92, 0, "Near middle"), Spot(9, 50, 75, "Near lower")
+    )
+    val slots = spots.map { it.id }
+    private val byCount = listOf(emptyList(), listOf(7), listOf(3, 9), listOf(4, 8, 10),
+        listOf(1, 5, 11, 13), listOf(1, 5, 8, 11, 13), listOf(0, 4, 5, 11, 10, 12),
+        listOf(0, 1, 4, 8, 10, 13, 12), listOf(0, 1, 4, 5, 11, 10, 13, 12))
+    val defaults = allMenuActions.zip(byCount.last()).toMap()
+
+    fun layout(actions: List<NaviAction>, saved: Map<NaviAction, Int>) =
+        if (saved.isEmpty()) complete(actions.zip(byCount[actions.size]).toMap()) else complete(saved)
+
+    // Keep valid saved positions ahead of defaults when upgrading or repairing a partial layout.
+    fun complete(saved: Map<NaviAction, Int>): Map<NaviAction, Int> {
+        val result = mutableMapOf<NaviAction, Int>()
+        for (action in allMenuActions) {
+            val slot = saved[action] ?: continue
+            if (slot in slots && slot !in result.values) result[action] = slot
+        }
+        for (action in allMenuActions) if (action !in result) {
+            result[action] = defaults[action]?.takeUnless { it in result.values }
+                ?: slots.first { it !in result.values }
+        }
+        return result
+    }
+
+    fun move(layout: Map<NaviAction, Int>, action: NaviAction, to: Int): Map<NaviAction, Int> {
+        val from = layout.getValue(action)
+        val occupant = layout.entries.find { it.value == to }?.key
+        return layout.toMutableMap().apply {
+            if (occupant != null) put(occupant, from)
+            put(action, to)
+        }
+    }
+}
+
+internal data class MenuPoint(val x: Int, val y: Int) {
+    fun distanceSquared(other: MenuPoint): Long {
+        val dx = (x - other.x).toLong()
+        val dy = (y - other.y).toLong()
+        return dx * dx + dy * dy
+    }
+}
+
+/** Fit the visible fan only. Keep valid spokes in place before moving clipped targets. */
+internal fun fitMenuSlots(slots: List<Int>, hub: MenuPoint, right: Boolean, width: Int, height: Int,
+    radius: Int, spacing: Int): Map<Int, MenuPoint> {
+    val direction = if (right) -1 else 1
+    val scale = spacing / 60f
+    fun point(inward: Int, down: Int) = MenuPoint(hub.x + direction * inward, hub.y + down)
+    fun fits(p: MenuPoint) = p.x in radius..width - radius && p.y in radius..height - radius
+    fun apart(a: MenuPoint, b: MenuPoint) =
+        abs(a.x - b.x) >= radius * 2 || abs(a.y - b.y) >= radius * 2
+    val arc = MenuSlots.spots.associate { it.id to point((it.inward * scale).roundToInt(), (it.down * scale).roundToInt()) }
+    val placed = mutableMapOf<Int, MenuPoint>()
+    fun available(p: MenuPoint) = fits(p) && apart(p, hub) && placed.values.all { apart(p, it) }
+    for (slot in slots) {
+        val preferred = arc.getValue(slot)
+        if (available(preferred)) placed[slot] = preferred
+    }
+    if (placed.size == slots.size) return placed
+
+    // At corners prefer other spokes. A compact grid supplies room on especially short displays.
+    val grid = buildList {
+        for (col in 0..slots.size) for (row in -slots.size..slots.size) {
+            val p = point(col * spacing, row * spacing)
+            if (fits(p) && apart(p, hub)) add(p)
+        }
+    }
+    fun nearest(points: Collection<MenuPoint>, preferred: MenuPoint) = points.filter(::available)
+        .minWithOrNull(compareBy<MenuPoint> { it.distanceSquared(preferred) }.thenBy { it.distanceSquared(hub) })
+    for (slot in slots) if (slot !in placed) {
+        val preferred = arc.getValue(slot)
+        val target = nearest(arc.values, preferred) ?: nearest(grid, preferred) ?: break
+        placed[slot] = target
+    }
+    if (placed.size < slots.size) {
+        placed.clear()
+        for (slot in slots) placed[slot] = nearest(grid, arc.getValue(slot)) ?: break
+    }
+    return placed
+}

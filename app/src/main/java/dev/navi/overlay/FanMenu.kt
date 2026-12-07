@@ -3,6 +3,7 @@ package dev.navi.overlay
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -11,27 +12,34 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
+import dev.navi.actions.NaviAction
 import dev.navi.R
 import kotlin.math.hypot
-
-internal enum class FanAction(val label: String, val icon: Int, val page: ControlPage?) {
-    Volume("Media volume", R.drawable.volume, ControlPage.Media),
-    Brightness("Brightness", R.drawable.brightness, ControlPage.Brightness),
-    Favorites("Favorite apps", R.drawable.favorite, ControlPage.Favorites),
-    Screenshot("Screenshot", R.drawable.screenshot, null)
-}
 
 /** The button keeps the original pointer stream. Taps and accessibility clicks use the same targets. */
 @SuppressLint("ViewConstructor") // Created by the overlay controller with a live anchor.
 internal class FanMenu(
-    context: Context, private val anchor: NaviButton, var right: Boolean,
-    private val choose: (FanAction) -> Unit, private val close: () -> Unit
+    context: Context, private val anchor: NaviButton, var right: Boolean, actions: List<NaviAction>, positions: Map<NaviAction, Int>,
+    private val choose: (NaviAction) -> Unit, private val close: () -> Unit
 ) : FrameLayout(context) {
+    var positions = positions
+        set(value) {
+            if (field == value) return
+            field = value
+            positionsDirty = true
+            highlight(null)
+            requestLayout()
+        }
+    private var positionsDirty = true
+    private var lastAnchorX = 0
+    private var lastAnchorY = 0
+    private var fittedPositions = emptyMap<NaviAction, MenuPoint>()
+    private val spokes = FanSpokes(resources.displayMetrics.density)
     private val diameter = context.dp(52)
     private val origin = IntArray(2)
     private val anchorOrigin = IntArray(2)
-    private val targets = mutableMapOf<FanAction, ImageButton>()
-    private var selected: FanAction? = null
+    private val targets = mutableMapOf<NaviAction, ImageButton>()
+    private var selected: NaviAction? = null
     private val hub = View(context)
     private val caption = TextView(context)
     private val normal = context.getColor(R.color.primary)
@@ -42,24 +50,8 @@ internal class FanMenu(
         setBackgroundColor(0x3808090B)
         isFocusableInTouchMode = true
         setOnClickListener { close() }
-        // Outside taps dismiss. Only the four actions and the hub need accessibility focus.
+        // Outside taps dismiss. Only the actions and the hub need accessibility focus.
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        for (action in FanAction.entries) {
-            val target = ImageButton(context).apply {
-                contentDescription = action.label
-                tooltipText = action.label
-                setImageResource(action.icon)
-                imageTintList = ColorStateList.valueOf(normal)
-                background = lens(false)
-                isFocusable = true
-                setOnClickListener { choose(action) }
-                setOnFocusChangeListener { _, focused ->
-                    if (!isInTouchMode) highlight(if (focused) action else null)
-                }
-            }
-            targets[action] = target
-            addView(target, diameter, diameter)
-        }
         hub.contentDescription = "Close"
         hub.isFocusable = true
         hub.setOnClickListener { close() }
@@ -74,6 +66,30 @@ internal class FanMenu(
             visibility = INVISIBLE
         }
         addView(caption, LayoutParams(-2, -2))
+        setActions(actions)
+    }
+
+    fun setActions(actions: List<NaviAction>) {
+        positionsDirty = true
+        highlight(null)
+        targets.values.forEach { removeView(it) }
+        targets.clear()
+        for ((index, action) in actions.withIndex()) {
+            val target = ImageButton(context).apply {
+                contentDescription = action.label
+                tooltipText = action.label
+                setImageResource(action.icon)
+                imageTintList = ColorStateList.valueOf(normal)
+                background = lens(false)
+                isFocusable = true
+                setOnClickListener { choose(action) }
+                setOnFocusChangeListener { _, focused ->
+                    if (!isInTouchMode) highlight(if (focused) action else null)
+                }
+            }
+            targets[action] = target
+            addView(target, index, LayoutParams(diameter, diameter))
+        }
     }
 
     private fun lens(active: Boolean) = GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -92,15 +108,15 @@ internal class FanMenu(
         hub.layout(ax - anchor.width / 2, ay - anchor.height / 2,
             ax - anchor.width / 2 + anchor.width, ay - anchor.height / 2 + anchor.height)
         val radius = diameter / 2
-        val padding = radius + context.dp(4)
-        val step = minOf(context.dp(60), ((height - 2 * padding) / 3).coerceAtLeast(0))
-        val spread = step * 3 / 2
-        val center = ay.coerceIn(padding + spread, maxOf(padding + spread, height - padding - spread))
-        for ((index, entry) in targets.entries.withIndex()) {
-            val inward = context.dp(if (index == 0 || index == 3) 60 else 105)
-            val x = (ax + if (right) -inward else inward).coerceIn(padding, maxOf(padding, width - padding))
-            val y = center - spread + step * index
-            entry.value.layout(x - radius, y - radius, x - radius + diameter, y - radius + diameter)
+        if (positionsDirty || changed || ax != lastAnchorX || ay != lastAnchorY) {
+            fittedPositions = fitPositions(ax, ay)
+            lastAnchorX = ax
+            lastAnchorY = ay
+            positionsDirty = false
+        }
+        for ((action, target) in targets) {
+            val point = fittedPositions[action] ?: continue
+            target.layout(point.x - radius, point.y - radius, point.x - radius + diameter, point.y - radius + diameter)
         }
         selected?.let { action ->
             val target = targets.getValue(action)
@@ -108,8 +124,24 @@ internal class FanMenu(
             val h = caption.measuredHeight
             val x = (if (right) target.left - context.dp(8) - w else target.right + context.dp(8))
                 .coerceIn(0, maxOf(0, width - w))
-            val y = target.top + (diameter - h) / 2
+            val top = targets.values.minOf { it.top }
+            val bottom = targets.values.maxOf { it.bottom }
+            val y = if (top >= h) top - h else bottom.coerceAtMost(height - h)
             caption.layout(x, y, x + w, y + h)
+        }
+    }
+
+    private fun fitPositions(ax: Int, ay: Int): Map<NaviAction, MenuPoint> {
+        val layout = MenuSlots.layout(targets.keys.toList(), positions).filterKeys { it in targets }
+        val fitted = fitMenuSlots(layout.values.toList(), MenuPoint(ax, ay), right, width, height, diameter / 2, context.dp(60))
+        return layout.mapNotNull { (action, slot) -> fitted[slot]?.let { action to it } }.toMap()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        for ((action, point) in fittedPositions) {
+            spokes.draw(canvas, lastAnchorX.toFloat(), lastAnchorY.toFloat(), point.x.toFloat(), point.y.toFloat(),
+                hub.width / 2f, diameter / 2f, action == selected)
         }
     }
 
@@ -125,7 +157,7 @@ internal class FanMenu(
         highlight(next)
     }
 
-    private fun highlight(next: FanAction?) {
+    private fun highlight(next: NaviAction?) {
         if (selected == next) return
         selected?.let { targets.getValue(it).apply {
             background = lens(false)
@@ -136,6 +168,7 @@ internal class FanMenu(
             background = lens(true)
             imageTintList = ColorStateList.valueOf(activeInk)
         } }
+        invalidate()
         caption.text = next?.label
         caption.visibility = if (next == null) INVISIBLE else VISIBLE
         requestLayout()
@@ -143,6 +176,7 @@ internal class FanMenu(
 
     /** The controller reuses one menu. Call before each attach. */
     fun reset(right: Boolean) {
+        if (this.right != right) positionsDirty = true
         this.right = right
         highlight(null)
     }

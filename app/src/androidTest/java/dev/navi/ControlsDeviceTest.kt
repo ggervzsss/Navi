@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.navi.actions.*
+import dev.navi.overlay.MenuSlots
 import dev.navi.overlay.NavigationAccessibilityService
 import dev.navi.setup.SetupActivity
 import dev.navi.preferences.Favorite
@@ -86,7 +87,19 @@ class ControlsDeviceTest {
             val action = button.actionList.singleOrNull { it.label == "Open menu" }
             action != null && button.performAction(action.id)
         }
-        see("Screenshot")
+        see("Close")
+    }
+
+    private fun expectMenuActions(vararg expected: NaviAction) {
+        waitUntil("Expected only ${expected.map { it.label }} in the menu") {
+            val root = automation.windows.firstOrNull { it.title == "Navi controls" }?.root ?: return@waitUntil false
+            allMenuActions.all { action ->
+                val shown = root.findAccessibilityNodeInfosByText(action.label).any {
+                    it.contentDescription == action.label && it.isVisibleToUser
+                }
+                shown == (action in expected)
+            }
+        }
     }
 
     private fun slideFromButton(label: String) {
@@ -133,7 +146,7 @@ class ControlsDeviceTest {
         val reader = "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService"
         assumeTrue(shell("pm path com.google.android.marvin.talkback").contains("package:"))
         try {
-            runBlocking { app.settings.acceptDisclosure(); app.settings.show(true) }
+            runBlocking { app.settings.acceptDisclosure(); app.settings.show(true); app.settings.setMenuActions(allMenuActions) }
             val services = original.takeUnless { it == "null" }.orEmpty().split(':').filter(String::isNotBlank)
             // Instrumentation restarts Navi and can leave its already-enabled service unbound.
             if (service in services) {
@@ -167,8 +180,201 @@ class ControlsDeviceTest {
                 node("Close") == null && node("Navi button")?.isAccessibilityFocused == true
             }
         } finally {
-            runBlocking { app.settings.move(initial.position); app.settings.show(initial.showButton) }
+            runBlocking { app.settings.move(initial.position); app.settings.show(initial.showButton); app.settings.setMenuActions(initial.menuActions) }
             setServices(original)
+        }
+    }
+
+    @Test fun expandedMenuAndRemappedGesturesOverSettings() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(testDeviceAllowed && (args.getString("naviEmulator") == "true" ||
+            args.getString("naviPhoneReview") == "true"))
+        automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        val savedServices = shell("settings get secure enabled_accessibility_services")
+        val services = savedServices.takeUnless { it == "null" }.orEmpty().split(':').filter(String::isNotBlank)
+        val initial = runBlocking { app.settings.settings.first() }
+        fun displaySettings() { shell("am start -W -a android.settings.DISPLAY_SETTINGS") }
+        fun foreground() = shell("dumpsys activity activities").lineSequence()
+            .firstOrNull { it.contains("mResumedActivity:") || it.contains("topResumedActivity=") }.orEmpty()
+        fun buttonCenter(): String {
+            val rect = Rect()
+            node("Navi button")!!.getBoundsInScreen(rect)
+            return "${rect.centerX()} ${rect.centerY()}"
+        }
+        try {
+            if (service in services) {
+                setServices(services.filterNot { it == service }.joinToString(":"))
+                waitUntil("Navi service did not disconnect") { !app.serviceConnected.value }
+            }
+            runBlocking {
+                app.settings.acceptDisclosure()
+                app.settings.setMenuActions(allMenuActions)
+                app.settings.show(true)
+                app.settings.move(initial.position.copy(tucked = false))
+                Gesture.entries.forEach { app.settings.assign(it, it.default) }
+            }
+            setServices((services + service).distinct().joinToString(":"))
+            waitUntil("Navi debug overlay did not appear") { app.buttonVisible.value }
+            shell("am start -W --activity-clear-top -a android.settings.SETTINGS")
+            displaySettings()
+            val underlying = foreground()
+            assertTrue(underlying.contains("com.android.settings"))
+            val center = buttonCenter()
+            shell("input swipe $center $center 900")
+            expectMenuActions(*allMenuActions.toTypedArray())
+            shell("input keyevent KEYCODE_BACK")
+            waitUntil("Back should close only the menu") { node("Screenshot") == null && foreground() == underlying }
+
+            val layout = MenuSlots.move(MenuSlots.defaults, NaviAction.Volume, 7)
+            runBlocking { app.settings.setMenuLayout(layout) }
+            fun verifyLayout(right: Boolean, landscape: Boolean = false) {
+                menu()
+                expectMenuActions(*allMenuActions.toTypedArray())
+                fun bounds(label: String) = Rect().also { node(label)!!.getBoundsInScreen(it) }
+                if (landscape) {
+                    val window = automation.windows.first { it.title == "Navi controls" }
+                    val menuBounds = Rect().also(window::getBoundsInScreen)
+                    assertTrue("Expected a landscape control window", menuBounds.width() > menuBounds.height())
+                }
+                val volume = bounds("Media volume")
+                val hub = bounds("Close")
+                assertTrue(kotlin.math.abs(hub.centerY() - volume.centerY()) <= 1)
+                assertEquals(right, volume.centerX() < hub.centerX())
+                val rects = allMenuActions.map { bounds(it.label) }
+                for ((index, rect) in rects.withIndex()) {
+                    assertFalse(Rect.intersects(hub, rect))
+                    assertTrue(rects.drop(index + 1).none { Rect.intersects(it, rect) })
+                }
+                shell("input keyevent KEYCODE_BACK")
+                waitUntil("Layout preview should dismiss") { node("Screenshot") == null }
+            }
+            verifyLayout(initial.position.right)
+            val buttonBounds = Rect().also { node("Navi button")!!.getBoundsInScreen(it) }
+            val displayBounds = Rect().also { automation.rootInActiveWindow!!.getBoundsInScreen(it) }
+            val targetX = if (initial.position.right) displayBounds.width() / 4 else displayBounds.width() * 3 / 4
+            val nearTop = displayBounds.top + buttonBounds.height() / 2
+            shell("input swipe ${buttonBounds.centerX()} ${buttonBounds.centerY()} $targetX $nearTop 450")
+            waitUntil("Dragging should switch dock edges") {
+                runBlocking { app.settings.settings.first().position.right != initial.position.right }
+            }
+            verifyLayout(!initial.position.right)
+            if (args.getString("naviRotate") == "true") {
+                val originalOrientation = app.resources.configuration.orientation
+                val savedRotation = shell("settings get system user_rotation").toInt()
+                val autoRotate = shell("settings get system accelerometer_rotation") == "1"
+                try {
+                    shell("wm user-rotation lock 1")
+                    waitUntil("Display did not rotate to landscape") {
+                        app.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE &&
+                            node("Navi button") != null
+                    }
+                    verifyLayout(!initial.position.right, landscape = true)
+                } finally {
+                    shell("wm user-rotation lock $savedRotation")
+                    if (autoRotate) shell("wm user-rotation free")
+                }
+                waitUntil("Display should return to its initial orientation") {
+                    app.resources.configuration.orientation == originalOrientation && node("Navi button") != null
+                }
+                // The overlay is recreated during rotation. Wait for the replacement window to receive input.
+                automation.waitForIdle(600, 8000)
+            }
+            runBlocking { app.settings.move(initial.position.copy(tucked = false)) }
+            waitUntil("Button should return to its initial placement") { buttonCenter() == center }
+            slideFromButton("Media volume")
+            see("Lower media volume")
+            click("All controls")
+            see("Lock screen")
+            shell("input keyevent KEYCODE_BACK")
+            waitUntil("Menu should close") { node("Screenshot") == null }
+            assertEquals(underlying, foreground())
+            menu()
+            click("Back")
+            waitUntil("Menu Back should navigate in Settings") { foreground() != underlying }
+
+            displaySettings()
+            menu()
+            click("Recent apps")
+            waitUntil("Recent apps should open over Settings") {
+                foreground().let { it.isNotBlank() && !it.contains("com.android.settings") }
+            }
+
+            displaySettings()
+            runBlocking { app.settings.setMenuActions(listOf(NaviAction.Volume)) }
+            menu()
+            expectMenuActions(NaviAction.Volume)
+            click("Media volume")
+            see("Lower media volume")
+            click("All controls")
+            expectMenuActions(NaviAction.Volume)
+            runBlocking { app.settings.setMenuActions(listOf(NaviAction.Back, NaviAction.Brightness)) }
+            expectMenuActions(NaviAction.Brightness, NaviAction.Back)
+            shell("input keyevent KEYCODE_BACK")
+            waitUntil("Filtered menu should close") { node("Close") == null }
+
+            runBlocking {
+                // Direct gestures still work when their actions are hidden from the menu.
+                app.settings.assign(Gesture.SingleTap, NaviAction.Volume)
+                app.settings.assign(Gesture.DoubleTap, NaviAction.Favorites)
+                app.settings.assign(Gesture.Hold, NaviAction.Power)
+            }
+            displaySettings()
+            waitUntil("Accessibility labels should reflect the new actions") {
+                node("Navi button")?.actionList?.map { it.label?.toString() }?.containsAll(
+                    listOf("Media volume", "Favorite apps", "Power")) == true
+            }
+            shell("input tap $center")
+            see("Raise media volume")
+            click("Close")
+            waitUntil("Volume panel should close") { node("Raise media volume") == null }
+            // Starting two shell input processes can exceed the double-tap window on a phone.
+            val bounds = Rect().also { node("Navi button")!!.getBoundsInScreen(it) }
+            repeat(2) {
+                val down = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                        bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                    try {
+                        event.source = InputDevice.SOURCE_TOUCHSCREEN
+                        assertTrue(automation.injectInputEvent(event, false))
+                    } finally { event.recycle() }
+                    SystemClock.sleep(20)
+                }
+            }
+            see("Edit favorites")
+            click("Close")
+            shell("input swipe $center $center 900")
+            waitUntil("Power should open Android’s power menu") {
+                automation.windows.any { it.root?.packageName == "com.android.systemui" &&
+                    (it.isFocused || it.isActive) } ||
+                    node("Power off") != null || node("Restart") != null
+            }
+            shell("input keyevent KEYCODE_BACK")
+            displaySettings()
+            if (Build.MODEL.contains("sdk_gphone")) {
+                runBlocking {
+                    app.settings.setMenuActions(allMenuActions)
+                    app.settings.assign(Gesture.SingleTap, NaviAction.OpenMenu)
+                }
+                menu()
+                click("Lock screen")
+                waitUntil("Screen should turn off") { shell("dumpsys power").contains("mWakefulness=Asleep") }
+                shell("input keyevent KEYCODE_WAKEUP")
+                shell("wm dismiss-keyguard")
+                waitUntil("Overlay should return after unlocking") { app.buttonVisible.value }
+            }
+        } finally {
+            runBlocking {
+                app.settings.setMenuActions(initial.menuActions)
+                app.settings.setMenuLayout(initial.menuLayout)
+                initial.gestures.forEach { (gesture, action) -> app.settings.assign(gesture, action) }
+                app.settings.move(initial.position)
+                app.settings.show(initial.showButton)
+            }
+            setServices(savedServices)
         }
     }
 
@@ -196,7 +402,7 @@ class ControlsDeviceTest {
                     automation.rootInActiveWindow?.packageName == "com.android.settings"
                 }
             }
-            runBlocking { app.settings.show(true) }
+            runBlocking { app.settings.show(true); app.settings.setMenuActions(allMenuActions) }
             val enabled = savedServices.takeUnless { it == "null" }.orEmpty().split(':').filter { it.isNotBlank() }
             // Starting instrumentation may stop a previously bound service on a review phone.
             if (service in enabled) {
@@ -259,7 +465,7 @@ class ControlsDeviceTest {
             shell("settings put system screen_brightness $oldValue")
             shell("settings put system screen_brightness_mode $oldMode")
             shell("appops set ${app.packageName} WRITE_SETTINGS $oldPermission")
-            runBlocking { app.settings.editFavorites { initial.favorites }; app.settings.move(initial.position); app.settings.show(initial.showButton) }
+            runBlocking { app.settings.setMenuActions(initial.menuActions); app.settings.editFavorites { initial.favorites }; app.settings.move(initial.position); app.settings.show(initial.showButton) }
             setServices(savedServices)
         }
     }
