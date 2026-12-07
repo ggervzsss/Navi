@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
@@ -22,8 +23,10 @@ import kotlin.math.roundToInt
 
 // A single tap waits this long for a second tap, so the window is capped below Android's 300 ms default.
 private const val DOUBLE_TAP_WINDOW_MS = 250L
-// The idle drift moves under five pixels a second. Faster redraws only cost power.
-private const val IDLE_FRAME_MS = 80L
+// After a touch the particle field swirls for this long and comes to rest. A resting button draws nothing.
+private const val AWAKE_MS = 1600L
+// Seconds of particle motion per second at the moment of a touch.
+private const val SWIRL = 8f
 
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
@@ -33,7 +36,9 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
     private val finishMove: (Boolean) -> Unit = {}, private val toggleTuck: (() -> Unit)? = null,
     aim: (Float, Float) -> Unit = { _, _ -> }, releaseHeld: (Boolean) -> Unit = {},
     cancelHeld: () -> Unit = {}, private val endTouch: () -> Unit = {}, private val hideButton: (() -> Unit)? = null,
-    private val reportVisibility: ((Boolean) -> Unit)? = null) : ImageButton(context) {
+    private val reportVisibility: ((Boolean) -> Unit)? = null,
+    // Opacity once the button has been left alone, so an always-on control recedes over other apps.
+    private val restAlpha: Float = 1f) : ImageButton(context) {
     var gestures = defaultGestures
         set(value) {
             if (field == value) return
@@ -62,8 +67,29 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
     private var amount = 0f
     private var morph: ValueAnimator? = null
     private var pulseStart = -1000L
-    private val epoch = SystemClock.uptimeMillis()
-    private val drift = Runnable { invalidate() }
+    private var phase = 0f
+    private var lastFrame = 0L
+    private var awakeUntil = 0L
+    private var bright = true
+    private var touching = false
+    private var tracker: VelocityTracker? = null
+    /** Horizontal speed of the last release in pixels per second. */
+    var releaseVelocityX = 0f
+        private set
+    /** A menu or panel is open. The button stays at full opacity as their anchor. */
+    var engaged = false
+        set(value) {
+            if (field == value) return
+            field = value
+            wake()
+        }
+    private val rest = Runnable {
+        if (restAlpha < 1f && !engaged && !touching && !(isFocused && !isInTouchMode)) {
+            bright = false
+            animate().cancel()
+            if (motionAllowed) animate().alpha(restAlpha).setDuration(Motion.EMPHASIZED).start() else alpha = restAlpha
+        }
+    }
     private val animationSettings = object : ContentObserver(main) {
         override fun onChange(selfChange: Boolean) {
             if (!motionAllowed) morph?.end()
@@ -97,7 +123,8 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         morph?.cancel()
         if (animate && motionAllowed && target != amount) {
             morph = ValueAnimator.ofFloat(amount, target).apply {
-                duration = 190
+                duration = Motion.STANDARD
+                interpolator = Motion.enter
                 addUpdateListener { amount = it.animatedValue as Float; invalidate() }
                 start()
             }
@@ -109,17 +136,42 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         if (toggleTuck != null) systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
     }
 
+    /** Brings the button to full opacity and stirs the particle field, which then settles and dims. */
+    fun wake() {
+        awakeUntil = SystemClock.uptimeMillis() + AWAKE_MS
+        removeCallbacks(rest)
+        postDelayed(rest, AWAKE_MS)
+        if (!bright) {
+            bright = true
+            animate().cancel()
+            if (motionAllowed) animate().alpha(1f).setDuration(Motion.QUICK).start() else alpha = 1f
+        }
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         val active = motionAllowed
+        val energy = if (active) ((awakeUntil - now).toFloat() / AWAKE_MS).coerceIn(0f, 1f) else 0f
+        // The field slows to a stop instead of freezing mid-turn.
+        if (energy > 0f && lastFrame != 0L) phase += minOf(now - lastFrame, 50L) / 1000f * SWIRL * energy * energy
+        lastFrame = if (energy > 0f) now else 0L
         val pulse = if (active) (1f - (now - pulseStart) / 300f).coerceIn(0f, 1f) else 0f
-        art.draw(canvas, width, height, amount, edgeAttachment, if (active) (now - epoch) / 1000f else 0f,
-            pulse, isFocused && !isInTouchMode)
-        if (active && isShown && windowVisibility == VISIBLE && amount < 1f) {
-            // Every draw re-arms the drift, so keep a single pending callback however many draws occur.
-            removeCallbacks(drift)
-            if (pulse > 0) postInvalidateOnAnimation() else postDelayed(drift, IDLE_FRAME_MS)
-        }
+        art.draw(canvas, width, height, amount, edgeAttachment, phase, pulse, isFocused && !isInTouchMode)
+        if ((energy > 0f || pulse > 0f) && isShown && windowVisibility == VISIBLE && amount < 1f) postInvalidateOnAnimation()
+    }
+
+    private fun track(event: MotionEvent) {
+        // The window follows the finger, so only screen coordinates give a true velocity.
+        val screen = MotionEvent.obtain(event)
+        screen.setLocation(event.rawX, event.rawY)
+        (tracker ?: VelocityTracker.obtain().also { tracker = it }).addMovement(screen)
+        screen.recycle()
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        wake()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -129,14 +181,41 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
             MotionEvent.ACTION_DOWN -> {
                 requestUnbufferedDispatch(event)
                 pulseStart = SystemClock.uptimeMillis()
-                invalidate()
+                touching = true
+                tracker?.clear()
+                track(event)
+                releaseVelocityX = 0f
+                wake()
                 startMove()
                 input.down(x, y, event.eventTime, tucked)
                 if (tucked) dock(false, true)
             }
-            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) input.motion(x, y, event.eventTime)
-            MotionEvent.ACTION_UP -> { input.up(x, y, event.eventTime); endTouch() }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> { cancelInput(); endTouch() }
+            MotionEvent.ACTION_MOVE -> if (event.pointerCount == 1) {
+                track(event)
+                awakeUntil = event.eventTime + AWAKE_MS
+                // Samples that arrived together are replayed in order, so each is judged at its own time.
+                val offsetX = x - event.x
+                val offsetY = y - event.y
+                for (i in 0 until event.historySize) {
+                    input.motion(event.getHistoricalX(i) + offsetX, event.getHistoricalY(i) + offsetY, event.getHistoricalEventTime(i))
+                }
+                input.motion(x, y, event.eventTime)
+            }
+            MotionEvent.ACTION_UP -> {
+                track(event)
+                releaseVelocityX = tracker?.run { computeCurrentVelocity(1000); xVelocity } ?: 0f
+                touching = false
+                input.up(x, y, event.eventTime)
+                wake()
+                endTouch()
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                releaseVelocityX = 0f
+                touching = false
+                cancelInput()
+                wake()
+                endTouch()
+            }
         }
         return true
     }
@@ -146,6 +225,7 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         super.onAttachedToWindow()
         context.contentResolver.registerContentObserver(
             Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationSettings)
+        wake()
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -157,7 +237,10 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         reportVisibility?.invoke(false)
         context.contentResolver.unregisterContentObserver(animationSettings)
         cancelInput()
-        removeCallbacks(drift)
+        removeCallbacks(rest)
+        animate().cancel()
+        tracker?.recycle()
+        tracker = null
         morph?.cancel()
         super.onDetachedFromWindow()
     }

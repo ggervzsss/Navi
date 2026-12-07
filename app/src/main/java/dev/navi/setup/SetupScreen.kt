@@ -1,10 +1,10 @@
 package dev.navi.setup
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -26,8 +27,9 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -36,7 +38,30 @@ import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
 import dev.navi.actions.allMenuActions
 import dev.navi.actions.defaultGestures
+import dev.navi.overlay.Glass
 import dev.navi.overlay.NaviButton
+
+/** Containers share one edge and text inside them shares another, on every setup page. */
+internal val PageEdge = 20.dp
+internal val GroupInset = 16.dp
+
+// Two corner sizes: one for containers and one for the controls inside them.
+private val NaviShapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(24.dp))
+
+// Five sizes carry every page: 30 for the app name, 22 and 18 for titles, 16 for rows and 14 for support.
+private val NaviType = Typography().run {
+    copy(
+        headlineLarge = headlineLarge.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.6).sp),
+        headlineSmall = headlineSmall.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp),
+        titleLarge = titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+        titleMedium = titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
+        bodyLarge = bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
+        bodyMedium = bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
+        bodySmall = bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
+        labelLarge = labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
+    )
+}
 
 @Composable fun NaviTheme(content: @Composable () -> Unit) {
     val base = darkColorScheme()
@@ -47,71 +72,74 @@ import dev.navi.overlay.NaviButton
         onSurfaceVariant = colorResource(R.color.muted), outlineVariant = colorResource(R.color.line),
         secondary = colorResource(R.color.primary), onSecondary = colorResource(R.color.on_primary),
         secondaryContainer = colorResource(R.color.line), onSecondaryContainer = colorResource(R.color.ink),
-        surfaceContainerHigh = colorResource(R.color.surface), outline = Color(0xFF797A80),
-        surfaceContainerHighest = Color(0xFF35363B), surfaceTint = colorResource(R.color.primary)
-    ), content = content)
+        surfaceContainerHigh = colorResource(R.color.surface), outline = colorResource(R.color.outline),
+        surfaceContainerHighest = colorResource(R.color.raised), surfaceTint = colorResource(R.color.primary)
+    ), typography = NaviType, shapes = NaviShapes, content = content)
 }
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenuActions: (List<NaviAction>) -> Unit, onMenuLayout: (Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<NaviAction>, Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
-    var editingLayout by rememberSaveable { mutableStateOf(false) }
     var editingMenu by rememberSaveable { mutableStateOf(false) }
     val gestures = state.settings?.gestures ?: defaultGestures
     var editing by rememberSaveable { mutableStateOf<Gesture?>(null) }
+    // Setup keeps its place while the menu editor is open.
+    val scroll = rememberScrollState()
+    val settings = state.settings
+    if (editingMenu && settings != null) {
+        BackHandler { editingMenu = false }
+        MenuEditorPage(settings.menuActions, settings.menuLayout, settings.position.right,
+            dismiss = { editingMenu = false }, save = { actions, layout -> onMenu(actions, layout); editingMenu = false })
+        return
+    }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 28.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Image(painterResource(R.drawable.orbital_lens), null, Modifier.size(43.dp).background(Color(0xFF232428), CircleShape)
+            Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(scroll)
+                .padding(horizontal = PageEdge).padding(top = 12.dp, bottom = 32.dp)) {
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Image(painterResource(R.drawable.orbital_lens), null, Modifier.size(40.dp).background(colorResource(R.color.surface), CircleShape)
                         .onGloballyPositioned { onLogoPlaced(it.boundsInRoot()) }, alpha = if (showLogo) 1f else 0f)
-                    Text("Navi", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp)
+                    Text("Navi", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
                     if (state.buttonVisible) TextButton(onClick = onClose) { Text("Close setup") }
                 }
                 Spacer(Modifier.height(20.dp))
                 StatusCard(state, onShow, { disclosure = true }, onSettings)
-                Spacer(Modifier.height(26.dp))
+
                 SectionHeading("Gestures")
-                Spacer(Modifier.height(4.dp))
-                for (gesture in Gesture.entries) {
-                    if (gesture != Gesture.SingleTap) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    GestureRow(gesture, gestures.getValue(gesture), state.settings != null) { editing = gesture }
+                Group {
+                    for (gesture in Gesture.entries) {
+                        SettingRow(gesture.label, gestures.getValue(gesture).label, enabled = settings != null) { editing = gesture }
+                        RowDivider()
+                    }
+                    Practice(settings?.reduceMotion == true, gestures)
                 }
-                Spacer(Modifier.height(16.dp))
-                Practice(state.settings?.reduceMotion == true, gestures)
-                Spacer(Modifier.height(14.dp))
-                val menuCount = state.settings?.menuActions?.size ?: allMenuActions.size
-                SettingsLink("Open menu actions", "$menuCount of ${allMenuActions.size} selected",
-                    enabled = state.settings != null) { editingMenu = true }
-                Spacer(Modifier.height(8.dp))
-                SettingsLink("Menu layout", if (state.settings?.menuLayout.isNullOrEmpty()) "Automatic" else "Custom",
-                    enabled = state.settings != null) { editingLayout = true }
-                Spacer(Modifier.height(8.dp))
-                val count = state.settings?.favorites?.size ?: 0
-                SettingsLink("Favorite apps", if (count == 0) "Choose apps for the controls menu" else "$count saved",
-                    onClick = onFavorites)
-                val reduceMotion = state.settings?.reduceMotion == true
-                Row(Modifier.fillMaxWidth().toggleable(value = reduceMotion, enabled = state.settings != null,
-                    role = Role.Switch, onValueChange = onReduceMotion).padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Reduce motion", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Switch(checked = reduceMotion, onCheckedChange = null)
+
+                SectionHeading("Menu")
+                Group {
+                    val menuCount = settings?.menuActions?.size ?: allMenuActions.size
+                    SettingRow("Customize menu", "$menuCount of ${allMenuActions.size} shown",
+                        enabled = settings != null) { editingMenu = true }
+                    RowDivider()
+                    val count = settings?.favorites?.size ?: 0
+                    SettingRow("Favorite apps", if (count == 0) "None" else "$count saved", onClick = onFavorites)
                 }
-                if (state.enabled && state.settings?.consent == true) {
-                    TextButton(onClick = onSettings) { Text("Manage accessibility access") }
+
+                SectionHeading("Accessibility")
+                Group {
+                    val reduceMotion = settings?.reduceMotion == true
+                    Row(Modifier.fillMaxWidth().toggleable(value = reduceMotion, enabled = settings != null,
+                        role = Role.Switch, onValueChange = onReduceMotion).heightIn(min = 56.dp)
+                        .padding(horizontal = GroupInset, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Reduce motion", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Switch(checked = reduceMotion, onCheckedChange = null)
+                    }
+                    if (state.enabled && settings?.consent == true) {
+                        RowDivider()
+                        SettingRow("Manage accessibility access", onClick = onSettings)
+                    }
                 }
             }
         }
-    }
-    if (editingLayout) state.settings?.let { settings ->
-        MenuLayoutDialog(settings.menuActions, settings.menuLayout, settings.position.right,
-            dismiss = { editingLayout = false }, save = { onMenuLayout(it); editingLayout = false })
-    }
-    if (editingMenu) state.settings?.let { settings ->
-        MenuActionsDialog(settings.menuActions, dismiss = { editingMenu = false }, save = {
-            onMenuActions(it)
-            editingMenu = false
-        })
     }
     editing?.let { gesture ->
         AlertDialog(onDismissRequest = { editing = null },
@@ -145,67 +173,57 @@ import dev.navi.overlay.NaviButton
     )
 }
 
-@Composable private fun SettingsLink(title: String, summary: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            }
-            Icon(painterResource(R.drawable.forward), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-        }
-    }
+@Composable internal fun SectionHeading(title: String, top: Dp = 28.dp) {
+    Text(title, Modifier.padding(start = GroupInset, top = top, bottom = 10.dp).semantics { heading() },
+        style = MaterialTheme.typography.titleLarge)
 }
 
-@Composable private fun MenuActionsDialog(initial: List<NaviAction>, dismiss: () -> Unit, save: (List<NaviAction>) -> Unit) {
-    var draft by rememberSaveable { mutableStateOf(initial) }
-    val allState = when (draft.size) {
-        0 -> ToggleableState.Off
-        allMenuActions.size -> ToggleableState.On
-        else -> ToggleableState.Indeterminate
+/** Related rows share one surface. Groups never nest. */
+@Composable internal fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface), content = content)
+}
+
+@Composable internal fun RowDivider() {
+    HorizontalDivider(Modifier.padding(start = GroupInset), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** The one row every setting uses: a title, its current value and a chevron. */
+@Composable private fun SettingRow(title: String, value: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .heightIn(min = 56.dp).padding(horizontal = GroupInset, vertical = 10.dp).alpha(if (enabled) 1f else .38f),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (value != null) Text(value, Modifier.widthIn(max = 150.dp), style = MaterialTheme.typography.bodyMedium,
+            color = quiet, textAlign = TextAlign.End)
+        Icon(painterResource(R.drawable.forward), null, Modifier.size(18.dp), tint = quiet)
     }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Open menu actions") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("Choose at least one action to show in the floating menu.", style = MaterialTheme.typography.bodyMedium)
-            Row(Modifier.fillMaxWidth().triStateToggleable(allState, role = Role.Checkbox, onClick = {
-                draft = if (allState == ToggleableState.On) emptyList() else allMenuActions
-            }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TriStateCheckbox(allState, onClick = null)
-                Text("Select all", fontWeight = FontWeight.Medium)
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            for (action in allMenuActions) {
-                val checked = action in draft
-                Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = { include ->
-                    draft = if (include) draft + action else draft - action
-                }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Checkbox(checked, onCheckedChange = null)
-                    Text(action.label)
-                }
-            }
-        }
-    }, confirmButton = {
-        TextButton(enabled = draft.isNotEmpty(), onClick = { save(draft) }) { Text("Save") }
-    }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
 @Composable private fun StatusCard(state: SetupState, onShow: (Boolean) -> Unit, enable: () -> Unit, settings: () -> Unit) {
     val enabled = state.enabled && state.settings?.consent == true
     val paused = state.settings?.showButton == false
+    // Everything is working when the only thing left to offer is hiding the button.
+    val working = enabled && !paused && state.buttonVisible
     val action = when {
         !enabled -> "Enable in Android Settings"
         paused -> "Show button"
         !state.buttonVisible -> "Open Android Settings"
         else -> "Hide button"
     }
-    val shape = RoundedCornerShape(dimensionResource(R.dimen.panel_radius))
-    Column(Modifier.fillMaxWidth().clip(shape)
-        .background(Brush.linearGradient(listOf(Color(0xFF333439), Color(0xFF202125), Color(0xFF17181B))))
-        .border(1.dp, Brush.linearGradient(listOf(Color(0xFF808187), Color(0xFF36373A), Color(0xFF525358))), shape)
+    val act = {
+        when {
+            !enabled -> enable()
+            paused -> onShow(true)
+            !state.buttonVisible -> settings()
+            else -> onShow(false)
+        }
+    }
+    val shape = MaterialTheme.shapes.large
+    // The card is the same smoked glass as the floating controls, made opaque for text.
+    val fill = remember { Glass.sheet.map { Color(it) } }
+    val rim = remember { Glass.rim.map { Color(it).copy(alpha = .55f) } }
+    Column(Modifier.fillMaxWidth().clip(shape).background(Brush.linearGradient(fill)).border(1.dp, Brush.linearGradient(rim), shape)
         .drawWithCache {
             // A softly lit orbital horizon links setup to the launcher's silver lens.
             val radius = size.width * .54f
@@ -216,19 +234,18 @@ import dev.navi.overlay.NaviButton
                 1f to Color(0x30696A70)), center = center, radius = radius)
             onDrawBehind { drawCircle(light, radius, center) }
         }.padding(dimensionResource(R.dimen.panel_padding))) {
-        Text("Floating button", style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Medium, letterSpacing = (-0.7).sp, color = colorResource(R.color.on_card))
+        Text("Floating button", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            val accent = colorResource(R.color.accent)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val dot = MaterialTheme.colorScheme.primary
             Canvas(Modifier.size(8.dp)) {
-                if (state.status == "On") drawCircle(accent)
-                else drawCircle(accent, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                if (state.status == "On") drawCircle(dot)
+                else drawCircle(dot, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
             }
             val status = if (state.status == "On" && state.settings?.position?.tucked == true) "Tucked" else state.status
-            Text(status, color = colorResource(R.color.card_soft), style = MaterialTheme.typography.labelLarge)
+            Text(status, style = MaterialTheme.typography.labelLarge)
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         val body = when {
             !enabled -> "Give Navi accessibility access to navigate across apps. Navi does not read your screen."
             state.settings?.position?.tucked == true && !paused && state.buttonVisible -> "Touch the tab or drag it inward to bring the full button back."
@@ -237,39 +254,13 @@ import dev.navi.overlay.NaviButton
             !state.buttonVisible -> "Navi is connected, but Android hasn’t displayed the button."
             else -> "Drag to move. Drag all the way to an edge to tuck the button, then touch the tab to restore it."
         }
-        Text(body, color = colorResource(R.color.on_card), style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = {
-            when {
-                !enabled -> enable()
-                paused -> onShow(true)
-                !state.buttonVisible -> settings()
-                else -> onShow(false)
-            }
-        }, enabled = state.settings != null, shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = colorResource(R.color.accent), contentColor = colorResource(R.color.on_accent))) {
-            Text(action, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@Composable private fun SectionHeading(title: String) {
-    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-}
-
-@Composable private fun GestureRow(gesture: Gesture, action: NaviAction, enabled: Boolean, edit: () -> Unit) {
-    val ink = MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = edit)
-        .heightIn(min = 55.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(32.dp).background(ink.copy(alpha = 0.09f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(action.icon), null, Modifier.size(20.dp), tint = ink)
-        }
-        Text(gesture.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        Text(action.label, Modifier.widthIn(max = 120.dp), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Icon(painterResource(R.drawable.forward), null, Modifier.size(16.dp), tint = ink)
+        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(18.dp))
+        val size = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        // Hiding the button is rarely wanted, so it does not get the screen's loudest control.
+        if (working) OutlinedButton(onClick = act, enabled = state.settings != null, shape = MaterialTheme.shapes.small, modifier = size,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { Text(action) }
+        else Button(onClick = act, enabled = state.settings != null, shape = MaterialTheme.shapes.small, modifier = size) { Text(action) }
     }
 }
 
@@ -278,16 +269,15 @@ import dev.navi.overlay.NaviButton
     val response = lastGesture?.let { "${it.label} recognized. ${gestures.getValue(it).label}." }
         ?: "Try a gesture here without leaving setup."
     val report by rememberUpdatedState<(Gesture) -> Unit> { lastGesture = it }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text("Practice button", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(3.dp))
-            Text(response, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Column(Modifier.fillMaxWidth().padding(horizontal = GroupInset).padding(top = 22.dp, bottom = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
         AndroidView(factory = { context ->
             NaviButton(context, { report(it) }).apply { contentDescription = "Practice Navi button" }
         }, update = { it.reduceMotion = reduceMotion; it.gestures = gestures }, modifier = Modifier.size(dimensionResource(R.dimen.button_size)))
+        Spacer(Modifier.height(12.dp))
+        Text("Practice button", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(2.dp))
+        Text(response, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }

@@ -124,6 +124,37 @@ class NavigationTest {
         }
     }
 
+    @Test fun flickChoosesTheEdgeItWasThrownAt() {
+        val bounds = Travel(0, 12, 1000, 2000)
+        // A slow release snaps to the nearer edge.
+        assertFalse(bounds.snapped(300, 500).right)
+        assertFalse(bounds.snapped(300, 500, velocityX = 400f).right)
+        // A throw toward the far edge carries the button across. A throw back keeps it.
+        assertTrue(bounds.snapped(300, 500, velocityX = 4000f).right)
+        assertFalse(bounds.snapped(700, 500, velocityX = -4000f).right)
+        assertTrue(bounds.snapped(700, 500, velocityX = -400f).right)
+        // Speed alone never tucks the button.
+        assertFalse(bounds.snapped(300, 500, velocityX = 9000f).tucked)
+    }
+
+    @Test fun edgeSpringCarriesVelocityAndSettlesWithoutOscillating() {
+        val spring = EdgeSpring()
+        assertEquals(400f, spring.position(0f, 400f, 1000f, 3000f), 0f)
+        // Shortly after release it has moved about as far as the finger was already travelling.
+        assertEquals(400f + 3000f * .01f, spring.position(.01f, 400f, 1000f, 3000f), 4f)
+        // From rest it only ever approaches the edge.
+        var last = 400f
+        for (step in 1..60) {
+            val now = spring.position(step / 100f, 400f, 1000f, 0f)
+            assertTrue(now >= last && now <= 1000f)
+            last = now
+        }
+        // Within the snap animation it is at rest, even when thrown away from the edge.
+        assertEquals(1000f, spring.position(.6f, 400f, 1000f, 0f), .5f)
+        assertEquals(1000f, spring.position(.6f, 400f, 1000f, -6000f), .5f)
+        assertEquals(0f, spring.position(.6f, 900f, 0f, 6000f), .5f)
+    }
+
     @Test fun automaticFanOrdersEverySelectionAroundTheHubAndEditorStartsAtTheSameSpots() {
         for (count in 1..allMenuActions.size) {
             val actions = allMenuActions.takeLast(count)

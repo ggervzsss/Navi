@@ -9,10 +9,20 @@ data class Level(val value: Int, val min: Int, val max: Int, val fixed: Boolean 
     val percent get() = (100f * (value - min) / (max - min).coerceAtLeast(1)).roundToInt()
 }
 
-class MediaVolume(context: Context) {
+/** A level a slider can show and set directly. [set] returns a message when Android refuses. */
+interface LevelControl {
+    fun read(): Level?
+    fun set(value: Int): String?
+}
+
+class MediaVolume(context: Context) : LevelControl {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val stream = AudioManager.STREAM_MUSIC
-    fun read(): Level? = try {
+    override fun set(value: Int): String? {
+        val current = read() ?: return "Media volume is unavailable."
+        return if (current.value == value) null else change(value - current.value)
+    }
+    override fun read(): Level? = try {
         Level(audio.getStreamVolume(stream), audio.getStreamMinVolume(stream), audio.getStreamMaxVolume(stream), audio.isVolumeFixed)
     } catch (_: RuntimeException) { null }
 
@@ -36,6 +46,14 @@ sealed interface BrightnessState {
 
 class DisplayBrightness(private val context: Context) {
     private val resolver = context.contentResolver
+    /** Direct control exists only in manual mode with the settings grant. */
+    val level = object : LevelControl {
+        override fun read() = (this@DisplayBrightness.read() as? BrightnessState.Manual)?.level
+        override fun set(value: Int): String? {
+            val current = read() ?: return change(0)
+            return if (current.value == value) null else change(value - current.value)
+        }
+    }
     fun read(): BrightnessState = try {
         val mode = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE)
         when {

@@ -61,11 +61,8 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
             .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == service }
     }
     suspend fun consent() = app.settings.acceptDisclosure()
-    fun setMenuLayout(layout: Map<NaviAction, Int>) {
-        viewModelScope.launch { app.settings.setMenuLayout(layout) }
-    }
-    fun setMenuActions(actions: List<NaviAction>) {
-        viewModelScope.launch { app.settings.setMenuActions(actions) }
+    fun setMenu(actions: List<NaviAction>, layout: Map<NaviAction, Int>) {
+        viewModelScope.launch { app.settings.setMenu(actions, layout) }
     }
     fun assign(gesture: Gesture, action: NaviAction) { viewModelScope.launch { app.settings.assign(gesture, action) } }
     fun reduceMotion(value: Boolean) { viewModelScope.launch { app.settings.reduceMotion(value) } }

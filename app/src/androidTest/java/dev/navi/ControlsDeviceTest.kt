@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.navi.actions.*
@@ -201,6 +202,8 @@ class ControlsDeviceTest {
             .firstOrNull { it.contains("mResumedActivity:") || it.contains("topResumedActivity=") }.orEmpty()
         fun buttonCenter(): String {
             val rect = Rect()
+            // The window list can lag an activity launch, so wait for the button's node.
+            see("Navi button")
             node("Navi button")!!.getBoundsInScreen(rect)
             return "${rect.centerX()} ${rect.centerY()}"
         }
@@ -285,7 +288,7 @@ class ControlsDeviceTest {
             runBlocking { app.settings.move(initial.position.copy(tucked = false)) }
             waitUntil("Button should return to its initial placement") { buttonCenter() == center }
             slideFromButton("Media volume")
-            see("Lower media volume")
+            see("Media volume level")
             click("All controls")
             see("Lock screen")
             shell("input keyevent KEYCODE_BACK")
@@ -301,13 +304,18 @@ class ControlsDeviceTest {
             waitUntil("Recent apps should open over Settings") {
                 foreground().let { it.isNotBlank() && !it.contains("com.android.settings") }
             }
+            // A launch that lands while Recents is still opening is left behind it, so wait for Recents to settle.
+            waitUntil("Recent apps should take input focus") {
+                automation.windows.any { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused &&
+                    it.root?.packageName?.toString() != "com.android.settings" }
+            }
 
             displaySettings()
             runBlocking { app.settings.setMenuActions(listOf(NaviAction.Volume)) }
             menu()
             expectMenuActions(NaviAction.Volume)
             click("Media volume")
-            see("Lower media volume")
+            see("Media volume level")
             click("All controls")
             expectMenuActions(NaviAction.Volume)
             runBlocking { app.settings.setMenuActions(listOf(NaviAction.Back, NaviAction.Brightness)) }
@@ -327,9 +335,9 @@ class ControlsDeviceTest {
                     listOf("Media volume", "Favorite apps", "Power")) == true
             }
             shell("input tap $center")
-            see("Raise media volume")
+            see("Media volume level")
             click("Close")
-            waitUntil("Volume panel should close") { node("Raise media volume") == null }
+            waitUntil("Volume panel should close") { node("Media volume level") == null }
             // Starting two shell input processes can exceed the double-tap window on a phone.
             val bounds = Rect().also { node("Navi button")!!.getBoundsInScreen(it) }
             repeat(2) {
