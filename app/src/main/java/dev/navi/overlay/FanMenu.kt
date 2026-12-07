@@ -1,23 +1,42 @@
 package dev.navi.overlay
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
-import android.graphics.drawable.GradientDrawable
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
+import androidx.core.graphics.withSave
+import dev.navi.actions.DisplayBrightness
+import dev.navi.actions.Level
+import dev.navi.actions.LevelControl
+import dev.navi.actions.MediaVolume
 import dev.navi.actions.NaviAction
-import dev.navi.R
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+// Resting on a level control this long turns the slide into a scrub.
+private const val DWELL_MS = 450L
 
 /** The button keeps the original pointer stream. Taps and accessibility clicks use the same targets. */
-@SuppressLint("ViewConstructor") // Created by the overlay controller with a live anchor.
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility") // Created by the overlay controller with a live anchor.
 internal class FanMenu(
     context: Context, private val anchor: NaviButton, var right: Boolean, actions: List<NaviAction>, positions: Map<NaviAction, Int>,
     private val choose: (NaviAction) -> Unit, private val close: () -> Unit
@@ -34,20 +53,52 @@ internal class FanMenu(
     private var lastAnchorX = 0
     private var lastAnchorY = 0
     private var fittedPositions = emptyMap<NaviAction, MenuPoint>()
-    private val spokes = FanSpokes(resources.displayMetrics.density)
+    private val density = resources.displayMetrics.density
     private val diameter = context.dp(52)
+    private val traceGap = 5f * density
+    private val hubRadius get() = hub.width * 24f / 56f
     private val origin = IntArray(2)
     private val anchorOrigin = IntArray(2)
     private val targets = mutableMapOf<NaviAction, ImageButton>()
+    private val discs = mutableMapOf<NaviAction, GlassDisc>()
+    private val glows = mutableMapOf<NaviAction, ValueAnimator>()
     private var selected: NaviAction? = null
     private val hub = View(context)
     private val caption = TextView(context)
-    private val normal = context.getColor(R.color.primary)
-    private val activeInk = context.getColor(R.color.on_primary)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val scrimShape = Path().apply { fillType = Path.FillType.EVEN_ODD }
+    private var scrim = 1f
+    private var scrimFade: ValueAnimator? = null
+    private val traces = mutableMapOf<NaviAction, Shader>()
+    private val glassShape = Path()
+    private var following: ValueAnimator? = null
+    private var pendingEnter: Boolean? = null
+
+    private val levels: Map<NaviAction, LevelControl> = mapOf(
+        NaviAction.Volume to MediaVolume(context), NaviAction.Brightness to DisplayBrightness(context).level)
+    private class Scrub(val action: NaviAction, val control: LevelControl, val start: Level, val startY: Float,
+        val axisX: Float, val slider: LevelSlider) {
+        var value = start.value
+        var changed = false
+    }
+    private var scrub: Scrub? = null
+    /** Called once when Android moves input focus off this window. The controller sets it while closing. */
+    var focusLost: (() -> Unit)? = null
+    // Assistive technology is told where a control rests, not where a frame of its animation happens to be.
+    private val resting = object : AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.setBoundsInScreen(Rect(origin[0] + host.left, origin[1] + host.top, origin[0] + host.right, origin[1] + host.bottom))
+        }
+    }
+    private var lastRawY = 0f
+    private val dwell = Runnable { beginScrub() }
 
     init {
         accessibilityPaneTitle = "Navi controls"
-        setBackgroundColor(0x3808090B)
+        setWillNotDraw(false)
+        // Shadows and the highlighted control extend past their own bounds.
+        clipChildren = false
         isFocusableInTouchMode = true
         setOnClickListener { close() }
         // Outside taps dismiss. Only the actions and the hub need accessibility focus.
@@ -59,9 +110,10 @@ internal class FanMenu(
         caption.apply {
             gravity = Gravity.CENTER
             textSize = 14f
-            setTextColor(normal)
-            setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
-            setBackgroundResource(R.drawable.glass_panel)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(Glass.INK)
+            setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
+            background = GlassSheet(density, 14f * density)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             visibility = INVISIBLE
         }
@@ -72,31 +124,29 @@ internal class FanMenu(
     fun setActions(actions: List<NaviAction>) {
         positionsDirty = true
         highlight(null)
+        endScrub()
         targets.values.forEach { removeView(it) }
         targets.clear()
+        discs.clear()
         for ((index, action) in actions.withIndex()) {
+            val disc = GlassDisc(density)
             val target = ImageButton(context).apply {
                 contentDescription = action.label
                 tooltipText = action.label
                 setImageResource(action.icon)
-                imageTintList = ColorStateList.valueOf(normal)
-                background = lens(false)
+                imageTintList = ColorStateList.valueOf(Glass.INK)
+                background = disc
                 isFocusable = true
                 setOnClickListener { choose(action) }
                 setOnFocusChangeListener { _, focused ->
                     if (!isInTouchMode) highlight(if (focused) action else null)
                 }
+                accessibilityDelegate = resting
             }
             targets[action] = target
+            discs[action] = disc
             addView(target, index, LayoutParams(diameter, diameter))
         }
-    }
-
-    private fun lens(active: Boolean) = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-        if (active) intArrayOf(0xFFFAFAFC.toInt(), 0xFFD1D2D8.toInt())
-        else intArrayOf(0xF647484E.toInt(), 0xF0202125.toInt(), 0xEF151619.toInt())).apply {
-        shape = GradientDrawable.OVAL
-        setStroke(context.dp(1), if (active) -1 else 0xB08F9098.toInt())
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -113,21 +163,64 @@ internal class FanMenu(
             lastAnchorX = ax
             lastAnchorY = ay
             positionsDirty = false
+            // The scrim leaves the button and its edge backing undimmed. They are the menu's hub.
+            val unit = anchor.width / 56f
+            val far = width * 2f
+            scrimShape.rewind()
+            // Rewinding a path also resets its fill rule.
+            scrimShape.fillType = Path.FillType.EVEN_ODD
+            scrimShape.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
+            scrimShape.addRoundRect(if (right) hub.left + 1.5f * unit else -far, hub.top + 1.5f * unit,
+                if (right) far else hub.right - 1.5f * unit, hub.bottom - 1.5f * unit, 26f * unit, 26f * unit, Path.Direction.CW)
+            fitTraces(ax, ay)
         }
         for ((action, target) in targets) {
             val point = fittedPositions[action] ?: continue
             target.layout(point.x - radius, point.y - radius, point.x - radius + diameter, point.y - radius + diameter)
         }
+        scrub?.let { active ->
+            val w = context.dp(56)
+            val h = context.dp(188)
+            val margin = context.dp(8)
+            val center = fittedPositions[active.action] ?: return@let
+            val top = (center.y - h / 2).coerceIn(margin, maxOf(margin, height - margin - h))
+            var left = center.x - w / 2
+            // The slider stays clear of the button, which remains the way back out.
+            if (top < hub.bottom && top + h > hub.top) {
+                left = if (right) minOf(left, hub.left - margin - w) else maxOf(left, hub.right + margin)
+            }
+            left = left.coerceIn(margin, maxOf(margin, width - margin - w))
+            active.slider.layout(left, top, left + w, top + h)
+        }
         selected?.let { action ->
             val target = targets.getValue(action)
             val w = caption.measuredWidth
             val h = caption.measuredHeight
-            val x = (if (right) target.left - context.dp(8) - w else target.right + context.dp(8))
+            val gap = context.dp(10)
+            val x = (if (right) target.left - gap - w else target.right + gap)
                 .coerceIn(0, maxOf(0, width - w))
             val top = targets.values.minOf { it.top }
             val bottom = targets.values.maxOf { it.bottom }
-            val y = if (top >= h) top - h else bottom.coerceAtMost(height - h)
+            val y = if (top >= h + gap) top - h - gap else (bottom + gap).coerceAtMost(height - h)
             caption.layout(x, y, x + w, y + h)
+        }
+        pendingEnter?.let { animate ->
+            pendingEnter = null
+            play(animate)
+        }
+    }
+
+    /** Each trace's fade runs from the button's edge to its control's resting edge. Rebuilt only when the fan is refitted. */
+    private fun fitTraces(ax: Int, ay: Int) {
+        traces.clear()
+        for ((action, point) in fittedPositions) {
+            val dx = (point.x - ax).toFloat()
+            val dy = (point.y - ay).toFloat()
+            val distance = hypot(dx, dy).coerceAtLeast(1f)
+            val from = hubRadius + traceGap
+            val to = distance - diameter / 2f - traceGap
+            if (to > from) traces[action] = LinearGradient(ax + dx * from / distance, ay + dy * from / distance,
+                ax + dx * to / distance, ay + dy * to / distance, Glass.trace, null, Shader.TileMode.CLAMP)
         }
     }
 
@@ -139,51 +232,306 @@ internal class FanMenu(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        for ((action, point) in fittedPositions) {
-            spokes.draw(canvas, lastAnchorX.toFloat(), lastAnchorY.toFloat(), point.x.toFloat(), point.y.toFloat(),
-                hub.width / 2f, diameter / 2f, action == selected)
+        paint.style = Paint.Style.FILL
+        paint.color = Glass.SCRIM
+        paint.alpha = ((Glass.SCRIM ushr 24) * scrim).toInt()
+        canvas.drawPath(scrimShape, paint)
+        drawTraces(canvas)
+    }
+
+    /**
+     * A trace joins the button to every control and brightens for the one being aimed at. Each follows its
+     * control while the fan opens, closes or dims, and none shows through another control's glass.
+     */
+    private fun drawTraces(canvas: Canvas) {
+        if (traces.isEmpty()) return
+        val radius = diameter / 2f
+        glassShape.rewind()
+        for (view in targets.values) if (view.alpha > 0f) {
+            glassShape.addCircle(view.x + radius, view.y + radius, radius * view.scaleX + traceGap * .6f, Path.Direction.CW)
+        }
+        paint.style = Paint.Style.STROKE
+        // Inside the block a bare density would be the canvas's own.
+        val dp = density
+        canvas.withSave {
+            clipOutPath(glassShape)
+            for ((action, view) in targets) {
+                val shown = view.alpha
+                val shader = traces[action] ?: continue
+                if (shown <= 0f) continue
+                val dx = view.x + radius - lastAnchorX
+                val dy = view.y + radius - lastAnchorY
+                val distance = hypot(dx, dy)
+                val from = hubRadius + traceGap
+                val to = distance - radius * view.scaleX - traceGap
+                if (to <= from) continue
+                val x0 = lastAnchorX + dx * from / distance
+                val y0 = lastAnchorY + dy * from / distance
+                val x1 = lastAnchorX + dx * to / distance
+                val y1 = lastAnchorY + dy * to / distance
+                val lit = discs[action]?.active ?: 0f
+                paint.strokeWidth = 3f * dp
+                paint.color = Glass.TRACE_SHADE
+                paint.alpha = ((Glass.TRACE_SHADE ushr 24) * shown).toInt()
+                drawLine(x0, y0, x1, y1, paint)
+                paint.strokeWidth = dp
+                paint.shader = shader
+                paint.alpha = (255 * shown).toInt()
+                drawLine(x0, y0, x1, y1, paint)
+                paint.shader = null
+                if (lit > 0f) {
+                    paint.strokeWidth = 1.5f * dp
+                    paint.color = Glass.INK
+                    paint.alpha = (200 * lit * shown).toInt()
+                    drawLine(x0, y0, x1, y1, paint)
+                }
+            }
+        }
+    }
+
+    /** Redraws the traces on every frame while the controls they follow are moving. */
+    private fun follow(duration: Long) {
+        following?.cancel()
+        following = ValueAnimator.ofFloat(0f, 1f).apply {
+            this.duration = duration
+            addUpdateListener { invalidate() }
+            start()
+        }
+    }
+
+    /** Call after [reset] and before attaching. The controls leave the button once they are laid out. */
+    fun enter(animate: Boolean) {
+        pendingEnter = animate
+        requestLayout()
+    }
+
+    private fun play(animate: Boolean) {
+        scrimFade?.cancel()
+        // Nearest first, then top to bottom, so the arc unfolds in one sweep.
+        val order = targets.entries.sortedWith(compareBy({ (action, _) ->
+            fittedPositions[action]?.let { hypot((it.x - lastAnchorX).toDouble(), (it.y - lastAnchorY).toDouble()).roundToInt() } ?: 0
+        }, { (action, _) -> fittedPositions[action]?.y ?: 0 }))
+        for ((index, entry) in order.withIndex()) {
+            val view = entry.value
+            view.animate().cancel()
+            view.translationX = 0f
+            view.translationY = 0f
+            view.scaleX = 1f
+            view.scaleY = 1f
+            view.alpha = 1f
+            val point = fittedPositions[entry.key]
+            if (!animate || point == null) continue
+            view.translationX = (lastAnchorX - point.x) * .7f
+            view.translationY = (lastAnchorY - point.y) * .7f
+            view.scaleX = .5f
+            view.scaleY = .5f
+            view.alpha = 0f
+            view.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                .setStartDelay(index * Motion.STAGGER).setDuration(Motion.EMPHASIZED).setInterpolator(Motion.spring).start()
+        }
+        scrim = if (animate) 0f else 1f
+        if (animate) follow(Motion.EMPHASIZED + order.size * Motion.STAGGER)
+        if (animate) scrimFade = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Motion.STANDARD
+            addUpdateListener { scrim = it.animatedValue as Float; invalidate() }
+            start()
+        }
+        invalidate()
+    }
+
+    /** Folds the controls back into the button, then calls [done]. */
+    fun exit(done: () -> Unit) {
+        // A lit control stays lit while it folds away. [reset] clears it before the next opening.
+        removeCallbacks(dwell)
+        glows.values.forEach { it.cancel() }
+        glows.clear()
+        selected = null
+        caption.visibility = INVISIBLE
+        endScrub()
+        scrimFade?.cancel()
+        for ((action, view) in targets) {
+            val point = fittedPositions[action] ?: continue
+            view.animate().cancel()
+            view.animate().translationX((lastAnchorX - point.x) * .5f).translationY((lastAnchorY - point.y) * .5f)
+                .scaleX(.6f).scaleY(.6f).alpha(0f).setStartDelay(0).setDuration(Motion.EXIT).setInterpolator(Motion.exit).start()
+        }
+        scrimFade = ValueAnimator.ofFloat(scrim, 0f).apply {
+            duration = Motion.EXIT
+            addUpdateListener { scrim = it.animatedValue as Float; invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) { if (!cancelled) done() }
+            })
+            start()
         }
     }
 
     fun aim(rawX: Float, rawY: Float) {
+        lastRawY = rawY
         val x = rawX - origin[0]
         val y = rawY - origin[1]
+        // Sliding out sideways ends the scrub. The same sample then picks whatever is under the finger.
+        scrub?.let { scrubTo(it, x, rawY) }
+        if (scrub != null) return
         val next = targets.entries.minByOrNull { (_, v) ->
             hypot(x - v.left - diameter / 2, y - v.top - diameter / 2)
         }?.takeIf { (_, v) ->
             v.isLaidOut && hypot(x - v.left - diameter / 2, y - v.top - diameter / 2) <= diameter / 2 + context.dp(6)
         }?.key
         if (next != selected && next != null) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        highlight(next)
+        highlight(next, held = true)
     }
 
-    private fun highlight(next: NaviAction?) {
+    private fun highlight(next: NaviAction?, held: Boolean = false) {
         if (selected == next) return
-        selected?.let { targets.getValue(it).apply {
-            background = lens(false)
-            imageTintList = ColorStateList.valueOf(normal)
-        } }
+        removeCallbacks(dwell)
+        selected?.let { glow(it, 0f) }
         selected = next
-        next?.let { targets.getValue(it).apply {
-            background = lens(true)
-            imageTintList = ColorStateList.valueOf(activeInk)
-        } }
+        next?.let { glow(it, 1f) }
         invalidate()
         caption.text = next?.label
         caption.visibility = if (next == null) INVISIBLE else VISIBLE
         requestLayout()
+        // A finger resting on volume or brightness can adjust it without lifting.
+        if (held && next != null && levels[next]?.read()?.let { !it.fixed && it.max > it.min } == true) postDelayed(dwell, DWELL_MS)
+    }
+
+    private fun glow(action: NaviAction, to: Float) {
+        val disc = discs[action] ?: return
+        val view = targets[action] ?: return
+        glows.remove(action)?.cancel()
+        fun show(amount: Float) {
+            disc.active = amount
+            view.imageTintList = ColorStateList.valueOf(blend(Glass.INK, Glass.INK_ON_SILVER, amount))
+            view.scaleX = 1f + .12f * amount
+            view.scaleY = 1f + .12f * amount
+            invalidate()
+        }
+        // A control being aimed at is fully present, even if the fan is still opening.
+        view.animate().cancel()
+        view.translationX = 0f
+        view.translationY = 0f
+        view.alpha = 1f
+        if (!anchor.motionAllowed || !isAttachedToWindow) return show(to)
+        glows[action] = ValueAnimator.ofFloat(disc.active, to).apply {
+            duration = Motion.QUICK
+            interpolator = Motion.enter
+            addUpdateListener { show(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    private fun describe(action: NaviAction, level: Level) =
+        if (action == NaviAction.Brightness) "${level.percent}%" else level.value.toString()
+
+    private fun beginScrub() {
+        val action = selected ?: return
+        val control = levels[action] ?: return
+        val level = control.read()?.takeUnless { it.fixed || it.max <= it.min } ?: return
+        val center = fittedPositions[action] ?: return
+        val slider = LevelSlider(context, true, action.icon, action.label, { describe(action, it) })
+        slider.level = level
+        slider.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        addView(slider, LayoutParams(context.dp(56), context.dp(188)))
+        scrub = Scrub(action, control, level, lastRawY, center.x.toFloat(), slider)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val moving = anchor.motionAllowed
+        for ((other, view) in targets) {
+            view.animate().cancel()
+            val alpha = if (other == action) 0f else .28f
+            if (moving) view.animate().alpha(alpha).setStartDelay(0).setDuration(Motion.QUICK).start() else view.alpha = alpha
+        }
+        if (moving) {
+            slider.alpha = 0f
+            slider.scaleX = .7f
+            slider.scaleY = .7f
+            slider.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(Motion.STANDARD).setInterpolator(Motion.spring).start()
+            follow(Motion.QUICK)
+        }
+        invalidate()
+        requestLayout()
+    }
+
+    private fun scrubTo(active: Scrub, x: Float, rawY: Float) {
+        // Sliding well off to the side returns to choosing a control.
+        if (abs(x - active.axisX) > context.dp(84)) return endScrub()
+        val range = active.start.max - active.start.min
+        // Volume moves a step at a time. Brightness is quantized so it writes at most fifty times a sweep.
+        val quantum = maxOf(1, range / 50)
+        val steps = ((active.startY - rawY) / context.dp(140) * range / quantum).roundToInt()
+        val next = (active.start.value + steps * quantum).coerceIn(active.start.min, active.start.max)
+        if (next == active.value) return
+        active.control.set(next)
+        val now = active.control.read() ?: return
+        if (now.value == active.value) return
+        active.value = now.value
+        active.changed = true
+        active.slider.level = now
+        if (range <= 30) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    private fun endScrub() {
+        val active = scrub ?: return
+        scrub = null
+        active.slider.animate().cancel()
+        removeView(active.slider)
+        val moving = anchor.motionAllowed && isAttachedToWindow
+        for (view in targets.values) {
+            view.animate().cancel()
+            if (moving) view.animate().alpha(1f).setStartDelay(0).setDuration(Motion.QUICK).start() else view.alpha = 1f
+        }
+        if (moving) follow(Motion.QUICK)
+        invalidate()
     }
 
     /** The controller reuses one menu. Call before each attach. */
     fun reset(right: Boolean) {
         if (this.right != right) positionsDirty = true
         this.right = right
+        alpha = 1f
+        focusLost = null
         highlight(null)
+        endScrub()
+        glows.values.forEach { it.cancel() }
+        glows.clear()
+        for ((action, disc) in discs) {
+            disc.active = 0f
+            targets[action]?.imageTintList = ColorStateList.valueOf(Glass.INK)
+        }
     }
 
     fun release(moved: Boolean) {
+        val active = scrub
+        if (active != null) {
+            // A scrub that changed the level is complete. One that did not still opens the full panel.
+            val action = active.action
+            if (active.changed) close() else choose(action)
+            return
+        }
         val action = selected
         if (action != null && moved) choose(action) else if (moved) close()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Children take their own touches. Anything that reaches here landed outside the controls.
+        if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+        return true
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) focusLost?.invoke()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(dwell)
+        scrimFade?.cancel()
+        following?.cancel()
+        glows.values.forEach { it.cancel() }
+        glows.clear()
+        targets.values.forEach { it.animate().cancel() }
+        super.onDetachedFromWindow()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

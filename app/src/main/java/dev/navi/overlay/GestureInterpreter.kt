@@ -66,16 +66,21 @@ class GestureInterpreter(
             return
         }
         phase = Phase.Down
-        cancelHold = deadlines.schedule(time + holdTimeout) {
-            if (phase == Phase.Down) {
-                phase = Phase.Held
-                movedWhileHeld = false
-                onGesture(Gesture.Hold)
-            }
-        }
+        cancelHold = deadlines.schedule(time + holdTimeout, ::hold)
+    }
+
+    private fun hold() {
+        if (phase != Phase.Down) return
+        cancelHold?.invoke()
+        phase = Phase.Held
+        movedWhileHeld = false
+        onGesture(Gesture.Hold)
     }
 
     fun motion(x: Float, y: Float, time: Long = Long.MAX_VALUE) {
+        // A busy UI thread can deliver a sample before the hold timer it has already outlasted.
+        // The timestamps decide, so a hold followed by a slide never turns into a drag.
+        if (time != Long.MAX_VALUE && time - downTime >= holdTimeout) hold()
         val dx = x - downX
         val dy = y - downY
         val limit = if (time - downTime < TAP_ROLL_MS) rollSlop else dragSlop

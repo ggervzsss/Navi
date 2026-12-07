@@ -17,6 +17,10 @@ import org.junit.runner.RunWith
 class SetupTest {
     @get:Rule val rule = createAndroidComposeRule<SetupActivity>()
 
+    // A saved setting reaches setup from DataStore a moment after the control that saved it closes.
+    private fun awaitNode(matcher: SemanticsMatcher) =
+        rule.waitUntil(10_000) { rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+
     @Test fun allGestureAssignmentsPersistAndCanBeCancelled() {
         val repo = (rule.activity.application as NaviApp).settings
         val original = runBlocking { repo.settings.first().gestures }
@@ -28,7 +32,7 @@ class SetupTest {
             for ((gesture, action) in assignments) {
                 open(gesture)
                 rule.onNode(radio and hasText(action.label)).performScrollTo().performClick()
-                rule.onNode(hasText(gesture.label) and hasText(action.label)).assertExists()
+                awaitNode(hasText(gesture.label) and hasText(action.label))
             }
             rule.activityRule.scenario.recreate()
             for ((gesture, action) in assignments) {
@@ -41,51 +45,57 @@ class SetupTest {
         }
     }
 
-    @Test fun editMenuActionsAndReopenSetup() {
+    private fun openMenuEditor() = rule.onNodeWithText("Customize menu").performScrollTo().performClick()
+    private fun spot(label: String) = rule.onNodeWithContentDescription(label)
+    private fun save() = rule.onNodeWithText("Save").performClick()
+
+    @Test fun chooseMenuActionsOnTheLayoutPageAndReopenSetup() {
         val repo = (rule.activity.application as NaviApp).settings
-        val original = runBlocking { repo.settings.first().menuActions }
-        fun open() = rule.onNodeWithText("Open menu actions").performScrollTo().performClick()
+        val original = runBlocking { repo.settings.first() }
         val checkbox = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
         fun option(label: String) = rule.onNode(checkbox and hasText(label))
         fun toggle(label: String) = option(label).performScrollTo().performClick()
         try {
-            runBlocking { repo.setMenuActions(allMenuActions) }
-            open()
-            toggle("Select all")
+            runBlocking { repo.setMenu(allMenuActions, emptyMap()) }
+            openMenuEditor()
+            // The board follows the choices: an unticked action leaves it at once.
+            spot("Media volume, Highest").assertExists()
+            for (action in allMenuActions) toggle(action.label)
+            spot("Media volume, Highest").assertDoesNotExist()
             rule.onNodeWithText("Save").assertIsNotEnabled()
+            rule.onNodeWithText("Choose at least one action").assertExists()
             toggle("Brightness")
+            spot("Brightness, Near middle").assertExists()
             rule.activityRule.scenario.recreate()
             option("Brightness").assertIsOn()
-            rule.onNodeWithText("Save").performClick()
+            save()
             rule.activityRule.scenario.recreate()
-            rule.onNodeWithText("1 of 8 selected").performScrollTo().assertIsDisplayed()
-            open()
+            rule.onNodeWithText("1 of 8 shown").performScrollTo().assertIsDisplayed()
+            openMenuEditor()
             option("Brightness").assertIsOn()
             toggle("Back")
-            rule.onNodeWithText("Save").performClick()
-            rule.onNodeWithText("2 of 8 selected").assertExists()
-            open()
-            toggle("Select all")
+            save()
+            awaitNode(hasText("2 of 8 shown"))
+            openMenuEditor()
+            toggle("Brightness")
             rule.onNodeWithText("Cancel").performClick()
-            open()
+            openMenuEditor()
+            option("Brightness").assertIsOn()
             option("Media volume").assertIsOff()
-            toggle("Select all")
-            rule.onNodeWithText("Save").performClick()
-            rule.onNodeWithText("8 of 8 selected").assertExists()
+            for (action in allMenuActions - NaviAction.Brightness - NaviAction.Back) toggle(action.label)
+            save()
+            awaitNode(hasText("8 of 8 shown"))
         } finally {
-            runBlocking { repo.setMenuActions(original) }
+            runBlocking { repo.setMenu(original.menuActions, original.menuLayout) }
         }
     }
 
-    @Test fun dragSwapCancelAndResetMenuLayout() {
+    @Test fun dragSwapCancelAndResetMenuPositions() {
         val repo = (rule.activity.application as NaviApp).settings
         val original = runBlocking { repo.settings.first() }
-        fun open() = rule.onNodeWithText("Menu layout").performScrollTo().performClick()
-        fun spot(label: String) = rule.onNodeWithContentDescription(label)
-        fun save() = rule.onNodeWithText("Save").performClick()
         try {
-            runBlocking { repo.setMenuActions(allMenuActions); repo.setMenuLayout(emptyMap()) }
-            open()
+            runBlocking { repo.setMenu(allMenuActions, emptyMap()) }
+            openMenuEditor()
             val volume = spot("Media volume, Highest")
             val empty = spot("Empty spot, Middle")
             val distance = empty.fetchSemanticsNode().boundsInRoot.center - volume.fetchSemanticsNode().boundsInRoot.center
@@ -96,19 +106,25 @@ class SetupTest {
             spot("Brightness, Middle").assertExists()
             rule.activityRule.scenario.recreate()
             spot("Media volume, High").assertExists()
+            // A choice and a position made on the same page are saved together.
+            rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox) and hasText("Power"))
+                .performScrollTo().performClick()
             save()
+            rule.waitUntil(10_000) { runBlocking { repo.settings.first() }.let {
+                NaviAction.Power !in it.menuActions && it.menuLayout[NaviAction.Brightness] == 8 } }
             rule.activityRule.scenario.recreate()
-            open()
+            awaitNode(hasText("7 of 8 shown"))
+            openMenuEditor()
             spot("Brightness, Middle").assertExists()
-            rule.onNodeWithText("Reset to automatic").performScrollTo().performClick()
+            rule.onNodeWithText("Reset positions").performScrollTo().performClick()
             rule.onNodeWithText("Cancel").performClick()
-            open()
+            openMenuEditor()
             spot("Brightness, Middle").assertExists()
-            rule.onNodeWithText("Reset to automatic").performScrollTo().performClick()
+            rule.onNodeWithText("Reset positions").performScrollTo().performClick()
             save()
-            rule.onNodeWithText("Automatic").assertExists()
+            rule.waitUntil(10_000) { runBlocking { repo.settings.first() }.menuLayout.isEmpty() }
         } finally {
-            runBlocking { repo.setMenuActions(original.menuActions); repo.setMenuLayout(original.menuLayout) }
+            runBlocking { repo.setMenu(original.menuActions, original.menuLayout) }
         }
     }
 

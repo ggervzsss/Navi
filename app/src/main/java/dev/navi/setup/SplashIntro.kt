@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -55,15 +57,16 @@ private val ICON_BOX = 288.dp
             veil.animateTo(0f, tween(180))
         } else coroutineScope {
             launch { spread.animateTo(1f, tween(760, easing = LinearOutSlowInEasing)) }
-            delay(440)
-            launch { veil.animateTo(0f, tween(300)) }
-            landing.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+            // The hold is part of each tween so Android's animator scale shortens it with the rest.
+            launch { veil.animateTo(0f, tween(300, delayMillis = 440)) }
+            landing.animateTo(1f, tween(380, delayMillis = 440, easing = FastOutSlowInEasing))
         }
         onDone()
     }
     val lens = painterResource(R.drawable.orbital_lens)
     val flat = colorResource(R.color.splash)
-    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = veil.value }) {
+    // The intro covers setup, so it takes touches. A tap skips straight to the screen underneath.
+    Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDone() } }.graphicsLayer { alpha = veil.value }) {
         val w = size.width
         val h = size.height
         val grown = spread.value

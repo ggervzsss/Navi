@@ -146,6 +146,25 @@ class GestureTest {
         assertTrue(moves.isEmpty())
         assertTrue(finished.isEmpty())
     }
+    @Test fun holdOutlastedBeforeAStalledSlideStillOpensTheMenu() {
+        // The hold timer never runs, as when the UI thread was busy while the finger rested.
+        input.down(100f, 200f, 0)
+        input.motion(40f, 100f, 800)
+        input.up(40f, 100f, 900)
+        advance(2000)
+        assertEquals(listOf(Gesture.Hold), commands)
+        assertEquals(listOf(40f to 100f, 40f to 100f), aimed)
+        assertEquals(listOf(true), releases)
+        assertTrue(moves.isEmpty())
+        assertTrue(finished.isEmpty())
+    }
+    @Test fun slideThatBeganBeforeTheHoldTimeIsADragEvenWhenDeliveredLate() {
+        input.down(0f, 0f, 0); input.motion(40f, 0f, 200); input.motion(80f, 0f, 800); input.up(80f, 0f, 900)
+        advance(2000)
+        assertTrue(commands.isEmpty())
+        assertTrue(aimed.isEmpty())
+        assertEquals(listOf(true), finished)
+    }
     @Test fun quickTapThatRollsPastTheDragSlopIsStillATap() {
         input.down(0f, 0f, 0); input.motion(14f, 10f, 30); input.up(16f, 12f, 70); advance(1000)
         assertEquals(listOf(Gesture.SingleTap), commands)

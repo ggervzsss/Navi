@@ -1,7 +1,10 @@
 package dev.navi.overlay
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.view.animation.DecelerateInterpolator
+import android.provider.Settings
+import android.view.animation.LinearInterpolator
 import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Point
@@ -22,7 +25,13 @@ import dev.navi.preferences.Position
 import kotlin.math.roundToInt
 
 // Covers the snap, tuck, and pulse animations that follow a release.
-private const val BOOST_LINGER_MS = 600L
+private const val BOOST_LINGER_MS = 700L
+// The edge spring is at rest well inside this window.
+private const val SETTLE_SECONDS = .6f
+// Longest wait for Android to hand input focus back to the app under a closing menu.
+private const val FOCUS_TIMEOUT_MS = 250L
+// Opacity of the button once it has been left alone over another app.
+private const val REST_ALPHA = .62f
 
 /** Owns only the button-sized input window and, while open, a focusable menu window. */
 internal class OverlayController(
@@ -49,6 +58,15 @@ internal class OverlayController(
     private var dragX = 0f
     private var settle: ValueAnimator? = null
     private var dragBounds: Travel? = null
+    // A fan or panel that is animating out. It no longer takes input.
+    private var closing: View? = null
+    // An action waiting for input focus to return to the app under a closing menu.
+    private var awaitingFocus: Runnable? = null
+    private var layoutQueued = false
+    private val flush = Runnable {
+        layoutQueued = false
+        button?.takeIf { it.isAttachedToWindow }?.let { wm.updateViewLayout(it, buttonParams) }
+    }
     private val buttonParams = params(size, size, false).apply { title = "Navi button" }
     // The fastest mode at the current resolution, or 0 when the display has a single refresh rate.
     @Suppress("DEPRECATION")
@@ -75,6 +93,8 @@ internal class OverlayController(
     ).apply {
         gravity = Gravity.TOP or Gravity.LEFT
         softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        // Menus and panels animate, so they ask for the display's fastest mode while they are open.
+        if (focusable) preferredDisplayModeId = peakModeId
         if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
     }
 
@@ -133,18 +153,21 @@ internal class OverlayController(
                 dragBounds = it
             }
             dragX = dx
+            // Touch samples can arrive several times a frame. The window moves once per frame.
             moveButtonTo((downX + dx.roundToInt()).coerceIn(bounds.minX, bounds.maxX),
-                (downY + dy.roundToInt()).coerceIn(bounds.minY, bounds.maxY), bounds)
+                (downY + dy.roundToInt()).coerceIn(bounds.minY, bounds.maxY), bounds, defer = true)
         }, finishMove = { commit ->
             val bounds = dragBounds
             dragBounds = null
+            val velocity = if (commit) button?.releaseVelocityX ?: 0f else 0f
             val next = if (commit && bounds != null) bounds.snapped(buttonParams.x, buttonParams.y,
-                dragX, ViewConfiguration.get(context).scaledTouchSlop) else position
-            finishPlacement(next)
+                dragX, ViewConfiguration.get(context).scaledTouchSlop, velocity) else position
+            finishPlacement(next, velocity)
         }, toggleTuck = { finishPlacement(position.copy(tucked = !position.tucked)) },
             aim = { x, y -> fan?.aim(x, y) }, releaseHeld = { fan?.release(it) },
-            cancelHeld = { if (fan != null) dismissMenu(true) },
-            endTouch = { button?.postDelayed(relax, BOOST_LINGER_MS) }, hideButton = hide, reportVisibility = reportVisibility)
+            cancelHeld = { if (fan != null) dismissMenu(true, animate = true) },
+            endTouch = { button?.postDelayed(relax, BOOST_LINGER_MS) }, hideButton = hide, reportVisibility = reportVisibility,
+            restAlpha = REST_ALPHA)
         view.gestures = settings.gestures
         view.reduceMotion = reduceMotion
         view.edgeAttachment = if (saved.right) 1f else -1f
@@ -160,7 +183,8 @@ internal class OverlayController(
         }
     }
 
-    private fun finishPlacement(next: Position) {
+    /** [velocityX] is the release speed in pixels per second. The snap continues the throw. */
+    private fun finishPlacement(next: Position, velocityX: Float = 0f) {
         val view = button ?: return
         settle?.cancel()
         if (next.tucked) dismissMenu(false)
@@ -173,10 +197,22 @@ internal class OverlayController(
         val from = buttonParams.x
         val to = bounds.x(next)
         if (from == to || !view.motionAllowed) { place(); return }
-        settle = ValueAnimator.ofInt(from, to).apply {
-            duration = 180
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { moveButtonTo(it.animatedValue as Int, bounds.y(next), bounds) }
+        val y = bounds.y(next)
+        val spring = EdgeSpring()
+        // Android's animator scale shortens the animation, so the same scale applies to the carried speed.
+        val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        settle = ValueAnimator.ofFloat(0f, SETTLE_SECONDS).apply {
+            duration = (SETTLE_SECONDS * 1000).toLong()
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                val x = spring.position(it.animatedValue as Float, from.toFloat(), to.toFloat(), velocityX * scale)
+                moveButtonTo(x.roundToInt().coerceIn(bounds.minX, bounds.maxX), y, bounds)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) { if (!cancelled) moveButtonTo(to, y, bounds) }
+            })
         }
         settle?.start()
     }
@@ -188,55 +224,64 @@ internal class OverlayController(
         moveButtonTo(bounds.x(position), bounds.y(position), bounds)
     }
 
-    private fun moveButtonTo(x: Int, y: Int, bounds: Travel) {
+    /** With [defer] the window is repositioned once on the next frame, however often this is called. */
+    private fun moveButtonTo(x: Int, y: Int, bounds: Travel, defer: Boolean = false) {
         button?.edgeAttachment = bounds.attachment(x, attachmentReach)
         if (buttonParams.x == x && buttonParams.y == y) return
         buttonParams.x = x
         buttonParams.y = y
-        button?.takeIf { it.isAttachedToWindow }?.let { wm.updateViewLayout(it, buttonParams) }
+        val view = button?.takeIf { it.isAttachedToWindow } ?: return
+        if (defer) {
+            if (!layoutQueued) {
+                layoutQueued = true
+                view.postOnAnimation(flush)
+            }
+            return
+        }
+        if (layoutQueued) {
+            view.removeCallbacks(flush)
+            layoutQueued = false
+        }
+        wm.updateViewLayout(view, buttonParams)
     }
 
     private fun openMenu() {
         val anchor = button ?: return
         if (fan != null) return
-        dismissMenu(false)
+        dismissMenu(false, animate = true)
         val menu = fanCache ?: newFan(anchor).also { fanCache = it }
+        // The cached fan may still be folding away from the last time it was open.
+        if (closing === menu) finishClosing()
         menu.reset(position.right)
+        menu.enter(anchor.motionAllowed)
         wm.addView(menu, params(-1, -1, true).apply { title = "Navi controls" })
         fan = menu
-        menu.animate().cancel()
-        menu.alpha = 1f
-        if (anchor.motionAllowed) {
-            menu.alpha = .5f
-            menu.animate().alpha(1f).setDuration(100).start()
-        }
-        menu.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        anchor.engaged = true
+        // The fan is not attached until the next frame, so the button gives the haptic.
+        anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         bindBack(menu)
     }
 
-    private fun newFan(anchor: NaviButton) = FanMenu(context, anchor, position.right, menuActions, menuLayout, ::selectAction) { dismissMenu(true) }
+    private fun newFan(anchor: NaviButton) = FanMenu(context, anchor, position.right, menuActions, menuLayout, ::selectAction) {
+        dismissMenu(true, animate = true)
+    }
 
     private fun selectAction(action: NaviAction) {
-        val closingFan = fan != null
-        dismissMenu(false)
+        if (action == NaviAction.Back && fan != null) {
+            // Back goes to whichever window has input focus, so it waits until the menu has given focus up.
+            val anchor = button
+            dismissMenu(false, animate = true) { if (button === anchor && fan == null && panel == null) navigate(action) }
+            return
+        }
+        // A fan folds away under an arriving panel. Recents, lock, power and capture need the screen clear at once.
+        dismissMenu(false, animate = action == NaviAction.Volume || action == NaviAction.Brightness || action == NaviAction.Favorites)
         when (action) {
             NaviAction.OpenMenu -> openMenu()
             NaviAction.Volume -> openPanel(ControlPage.Media)
             NaviAction.Brightness -> openPanel(ControlPage.Brightness)
             NaviAction.Favorites -> openPanel(ControlPage.Favorites)
             NaviAction.Screenshot -> captureScreen()
-            NaviAction.Back -> {
-                val anchor = button
-                if (closingFan && anchor != null) {
-                    // Give Android a frame to return input focus to the app underneath the fan.
-                    anchor.postOnAnimation {
-                        anchor.postOnAnimation {
-                            if (button === anchor && fan == null && panel == null) navigate(action)
-                        }
-                    }
-                } else navigate(action)
-            }
-            NaviAction.Recents, NaviAction.Lock, NaviAction.Power -> navigate(action)
+            NaviAction.Back, NaviAction.Recents, NaviAction.Lock, NaviAction.Power -> navigate(action)
         }
     }
 
@@ -256,41 +301,105 @@ internal class OverlayController(
     }
 
     private fun openPanel(page: ControlPage) {
-        val controls = ControlsPanel(context, shortcuts, { favorites }, page, { dismissMenu(true) }, ::openMenu) {
+        val controls = ControlsPanel(context, shortcuts, { favorites }, page, { dismissMenu(true, animate = true) }, ::openMenu) {
             panel?.let { wm.updateViewLayout(it, panelParams(it)) }
         }
         wm.addView(controls, panelParams(controls))
         panel = controls
+        button?.engaged = true
         if (button?.motionAllowed == true) {
-            controls.translationY = context.dp(8).toFloat()
-            controls.animate().translationY(0f).setDuration(130).start()
+            // The sheet's shadow margin is taller than this travel, so nothing clips as it rises.
+            controls.alpha = 0f
+            controls.translationY = context.dp(12).toFloat()
+            controls.animate().alpha(1f).translationY(0f).setDuration(Motion.STANDARD).setInterpolator(Motion.enter).start()
         }
         bindBack(controls)
     }
 
     private fun bindBack(view: View) {
         if (Build.VERSION.SDK_INT >= 33) view.findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
-            OnBackInvokedDispatcher.PRIORITY_DEFAULT) { dismissMenu(true) }
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT) { dismissMenu(true, animate = true) }
     }
 
-    private fun panelParams(scroll: ControlsPanel): WindowManager.LayoutParams {
+    private fun panelParams(sheet: ControlsPanel): WindowManager.LayoutParams {
         val area = usableSize()
         val margin = context.dp(8)
-        val width = minOf(context.dp(280), (area.x - 2 * margin).coerceAtLeast(1))
-        scroll.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+        // The window includes the room the sheet leaves for its shadow.
+        val width = minOf(context.dp(300) + 2 * sheet.inset, (area.x - 2 * margin).coerceAtLeast(1))
+        sheet.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec((area.y - 2 * margin).coerceAtLeast(1), View.MeasureSpec.AT_MOST))
-        return params(width, scroll.measuredHeight, true).apply {
+        return params(width, sheet.measuredHeight, true).apply {
             title = "Navi controls"
             x = (area.x - width) / 2
-            y = maxOf(margin, area.y - height - context.dp(24))
+            y = maxOf(margin, area.y - height - context.dp(24) + sheet.inset)
         }
     }
 
-    private fun dismissMenu(restoreFocus: Boolean) {
-        fan?.let { wm.removeViewImmediate(it) }
+    private fun finishClosing() {
+        awaitingFocus?.let { button?.removeCallbacks(it) }
+        awaitingFocus = null
+        val view = closing ?: return
+        closing = null
+        (view as? FanMenu)?.focusLost = null
+        view.animate().cancel()
+        if (view.isAttachedToWindow) wm.removeViewImmediate(view)
+    }
+
+    /**
+     * With [animate] the fan folds into the button or the panel sinks away, and stops taking input at once.
+     * [whenInputReturns] runs once Android has moved input focus from a closing fan to the app underneath.
+     */
+    private fun dismissMenu(restoreFocus: Boolean, animate: Boolean = false, whenInputReturns: (() -> Unit)? = null) {
+        val open: View? = fan ?: panel
+        if (fan != null && panel != null) panel?.let { wm.removeViewImmediate(it) }
         fan = null
-        panel?.let { wm.removeViewImmediate(it) }
         panel = null
+        button?.engaged = false
+        if (open != null || !animate) finishClosing()
+        if (open != null) {
+            val moving = animate && button?.motionAllowed == true
+            val waiting = whenInputReturns.takeIf { open is FanMenu }
+            if ((moving || waiting != null) && open.isAttachedToWindow) {
+                closing = open
+                val attributes = open.layoutParams as WindowManager.LayoutParams
+                attributes.flags = attributes.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                wm.updateViewLayout(open, attributes)
+                // The window stays until it has both folded away and, when asked, given up input focus.
+                var folded = !moving
+                var returned = waiting == null
+                fun settle() { if (folded && returned && closing === open) finishClosing() }
+                if (waiting != null && open is FanMenu) {
+                    val arrive = object : Runnable {
+                        override fun run() {
+                            if (returned) return
+                            returned = true
+                            open.focusLost = null
+                            button?.removeCallbacks(this)
+                            awaitingFocus = null
+                            waiting()
+                            // This can run inside the window's own focus callback, so removal waits a turn.
+                            button?.post { settle() } ?: settle()
+                        }
+                    }
+                    open.focusLost = { arrive.run() }
+                    awaitingFocus = arrive
+                    button?.postDelayed(arrive, FOCUS_TIMEOUT_MS)
+                }
+                val done = { folded = true; settle() }
+                when {
+                    !moving -> open.alpha = 0f
+                    open is FanMenu -> open.exit(done)
+                    else -> open.animate().alpha(0f).translationY(context.dp(8).toFloat())
+                        .setDuration(Motion.EXIT).setInterpolator(Motion.exit).withEndAction(done).start()
+                }
+            } else {
+                wm.removeViewImmediate(open)
+                whenInputReturns?.invoke()
+            }
+        }
+        // Nothing was open, so nothing holds input focus.
+        else whenInputReturns?.invoke()
         if (restoreFocus) button?.apply {
             requestFocus()
             if (context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled)
@@ -300,10 +409,13 @@ internal class OverlayController(
 
     fun remove() {
         dismissMenu(false)
+        finishClosing()
         settle?.cancel()
         dragBounds = null
         val old = button
         old?.removeCallbacks(relax)
+        old?.removeCallbacks(flush)
+        layoutQueued = false
         buttonParams.preferredDisplayModeId = 0
         fanCache = null
         button = null

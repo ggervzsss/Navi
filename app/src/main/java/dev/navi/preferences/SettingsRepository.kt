@@ -76,22 +76,30 @@ class SettingsRepository(context: Context) {
     private val store = context.applicationContext.naviStore
     val settings = store.data.map { it.toSettings() }
 
-    suspend fun setMenuLayout(layout: Map<NaviAction, Int>) {
+    private fun MutablePreferences.putMenuLayout(layout: Map<NaviAction, Int>) {
         val saved = if (layout.isEmpty()) layout else MenuSlots.complete(layout)
-        store.edit { prefs ->
-            for ((action, key) in Keys.slots) {
-                val slot = saved[action]
-                if (slot == null) prefs.remove(key) else prefs[key] = slot
-            }
+        for ((action, key) in Keys.slots) {
+            val slot = saved[action]
+            if (slot == null) remove(key) else this[key] = slot
         }
     }
 
+    private fun MutablePreferences.putMenuActions(actions: List<NaviAction>) {
+        val keys = actions.mapTo(mutableSetOf()) { it.key }
+        if (keys.size == allMenuActions.size) remove(Keys.menuActions) else this[Keys.menuActions] = keys
+    }
+
+    suspend fun setMenuLayout(layout: Map<NaviAction, Int>) { store.edit { it.putMenuLayout(layout) } }
+
     suspend fun setMenuActions(actions: List<NaviAction>) {
         require(actions.isNotEmpty() && actions.all { it in allMenuActions })
-        val keys = actions.mapTo(mutableSetOf()) { it.key }
-        store.edit {
-            if (keys.size == allMenuActions.size) it.remove(Keys.menuActions) else it[Keys.menuActions] = keys
-        }
+        store.edit { it.putMenuActions(actions) }
+    }
+
+    /** The editor saves both in one write, so the menu never shows new actions in old positions. */
+    suspend fun setMenu(actions: List<NaviAction>, layout: Map<NaviAction, Int>) {
+        require(actions.isNotEmpty() && actions.all { it in allMenuActions })
+        store.edit { it.putMenuActions(actions); it.putMenuLayout(layout) }
     }
 
     suspend fun assign(gesture: Gesture, action: NaviAction) {

@@ -275,3 +275,31 @@ Android’s system splash allows one flat color behind the icon. On Android 12 a
 Frame-by-frame screen recordings on the Infinix X6895 running Android 16 showed the lens holding its size and position through the handoff and landing on the header logo. The first Reduce motion recording showed the dashes moving briefly before the setting had loaded. The intro now holds its first frame until the setting is known, and a second recording showed a still scene that fades. Opening the favorites editor and returning to an open setup screen both skipped the intro. Setup reported On, and a single tap on the floating button still sent Back.
 
 All 25 unit tests passed, and lint reported 0 errors and 14 existing warnings. Reduce motion was restored after testing and the saved preferences matched their earlier checksum. Rotation during the intro, a cold start from the launcher icon, Android 10 and 11, and the Compose setup test were not run.
+
+## Customize menu page and trace lines to every control
+
+Debug build partly verified 2026-12-07 22:39 Asia/Manila (UTC+08:00).
+
+### Development prompts
+
+> I think we can combine the option selection and menu arrangement features into a single page, allowing users to choose which options they want and customize their positions in one place.
+>
+> Additionally, I'd like to bring back the idea of having a trace line that visually connects the menu options to the main floating icon, similar to the line shown in the reference image. Please note that I'm only referring to the connecting-line concept, not the exact UI/UX design shown in the image. The line should complement Navi's existing Glassmorphism design language and visually connect the floating icon to its available options.
+
+The reference image showed a hub button joined to five circular options by dotted lines.
+
+During verification:
+
+> do not test in an emulator but rather test on my real device that is connected through wireless debugging
+
+### Implementation and verification
+
+Setup’s separate Menu actions dialog and Menu layout page are replaced by one **Customize menu** row, which opens a single page. The board of twelve spots sits on top and a checklist of the eight actions sits below it. Ticking an action places it on the board at once, and unticking removes it. An action moves by dragging, or by tapping it and then a spot. **Reset positions** returns the board to the default arrangement. Save stays disabled while no action is ticked, and it writes the chosen actions and their positions in one settings write, so the menu never shows new actions in old positions. Cancel discards both.
+
+In the floating menu, a fine trace now joins the button to every control, replacing the single line to the control being aimed at. Each trace is brightest where it leaves the button and fades as it reaches its control, over a soft dark underlay meant to keep it visible on a light app. Traces are clipped so they never show through a control’s glass, they are redrawn on every frame while the controls move, and the trace to the aimed control brightens. The board on the Customize menu page draws the same traces. Both use the smoked-glass design tokens introduced earlier the same day.
+
+The first version of the traces created its gradients while drawing, which lint flagged. They are now built once whenever the menu is laid out.
+
+Testing was done on the Infinix X670 running Android 13 with gesture navigation, over wireless debugging and without an emulator. The menu showed traces to all six enabled controls, and the Power trace brightened when the finger slid onto it. Frames from a screen recording showed the traces following the controls as the menu opened. On the Customize menu page, ticking Back added it to the board with its own trace, tap-to-move and drag both moved it, and Cancel left setup at “6 of 8 shown” with the saved settings unchanged. That build passed all 35 unit tests, and lint reported no new findings.
+
+A later edit folded the instruction text and Reset positions into the board’s footer. It was compiled at 22:47 and was not installed, and its unit-test and lint run did not finish because another project’s build had overloaded the development machine. Save, Reset positions, and the at-least-one-action guard were not exercised on the phone. The rewritten Compose setup tests were not run, because instrumentation turns Navi’s accessibility service off on the phone. Traces over a light app, three-button navigation, and larger font sizes were not checked.
