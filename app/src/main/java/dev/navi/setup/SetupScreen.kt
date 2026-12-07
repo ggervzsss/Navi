@@ -2,6 +2,9 @@ package dev.navi.setup
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,12 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -26,12 +26,16 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.navi.R
-import dev.navi.overlay.Command
+import dev.navi.actions.Gesture
+import dev.navi.actions.NaviAction
+import dev.navi.actions.allMenuActions
+import dev.navi.actions.defaultGestures
 import dev.navi.overlay.NaviButton
 
 @Composable fun NaviTheme(content: @Composable () -> Unit) {
@@ -48,8 +52,12 @@ import dev.navi.overlay.NaviButton
     ), content = content)
 }
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenuActions: (List<NaviAction>) -> Unit, onMenuLayout: (Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
+    var editingLayout by rememberSaveable { mutableStateOf(false) }
+    var editingMenu by rememberSaveable { mutableStateOf(false) }
+    val gestures = state.settings?.gestures ?: defaultGestures
+    var editing by rememberSaveable { mutableStateOf<Gesture?>(null) }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -65,26 +73,23 @@ import dev.navi.overlay.NaviButton
                 Spacer(Modifier.height(26.dp))
                 SectionHeading("Gestures")
                 Spacer(Modifier.height(4.dp))
-                GestureRow(Command.Back, "Single tap", "Back")
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                GestureRow(Command.Recents, "Double tap", "Recent apps")
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                GestureRow(Command.OpenMenu, "Long press", "Slide to a control")
-                Spacer(Modifier.height(16.dp))
-                Practice(state.settings?.reduceMotion == true)
-                Spacer(Modifier.height(14.dp))
-                Surface(onClick = onFavorites, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Favorite apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            val count = state.settings?.favorites?.size ?: 0
-                            Text(if (count == 0) "Choose apps for the controls menu" else "$count saved",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Icon(painterResource(R.drawable.forward), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                    }
+                for (gesture in Gesture.entries) {
+                    if (gesture != Gesture.SingleTap) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GestureRow(gesture, gestures.getValue(gesture), state.settings != null) { editing = gesture }
                 }
+                Spacer(Modifier.height(16.dp))
+                Practice(state.settings?.reduceMotion == true, gestures)
+                Spacer(Modifier.height(14.dp))
+                val menuCount = state.settings?.menuActions?.size ?: allMenuActions.size
+                SettingsLink("Open menu actions", "$menuCount of ${allMenuActions.size} selected",
+                    enabled = state.settings != null) { editingMenu = true }
+                Spacer(Modifier.height(8.dp))
+                SettingsLink("Menu layout", if (state.settings?.menuLayout.isNullOrEmpty()) "Automatic" else "Custom",
+                    enabled = state.settings != null) { editingLayout = true }
+                Spacer(Modifier.height(8.dp))
+                val count = state.settings?.favorites?.size ?: 0
+                SettingsLink("Favorite apps", if (count == 0) "Choose apps for the controls menu" else "$count saved",
+                    onClick = onFavorites)
                 val reduceMotion = state.settings?.reduceMotion == true
                 Row(Modifier.fillMaxWidth().toggleable(value = reduceMotion, enabled = state.settings != null,
                     role = Role.Switch, onValueChange = onReduceMotion).padding(vertical = 12.dp),
@@ -98,12 +103,94 @@ import dev.navi.overlay.NaviButton
             }
         }
     }
+    if (editingLayout) state.settings?.let { settings ->
+        MenuLayoutDialog(settings.menuActions, settings.menuLayout, settings.position.right,
+            dismiss = { editingLayout = false }, save = { onMenuLayout(it); editingLayout = false })
+    }
+    if (editingMenu) state.settings?.let { settings ->
+        MenuActionsDialog(settings.menuActions, dismiss = { editingMenu = false }, save = {
+            onMenuActions(it)
+            editingMenu = false
+        })
+    }
+    editing?.let { gesture ->
+        AlertDialog(onDismissRequest = { editing = null },
+            title = { Text(gesture.label) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                    for (action in NaviAction.entries) {
+                        val selected = gestures.getValue(gesture) == action
+                        Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = {
+                            onAssign(gesture, action)
+                            editing = null
+                        }).heightIn(min = 48.dp).padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RadioButton(selected, onClick = null)
+                            Column {
+                                Text(action.label, style = MaterialTheme.typography.bodyLarge)
+                                action.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } })
+    }
     if (disclosure) AlertDialog(
         onDismissRequest = { disclosure = false }, title = { Text("Allow accessibility access?") },
-        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run Back, Recent apps, or Android’s screenshot action when you choose them. It handles touches on its own controls. It does not read screen content, record touches in other apps, or collect or share activity data.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
+        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening Android’s power menu and locking the screen. It handles touches on its own controls. It does not read screen content, record touches in other apps, or collect or share activity data.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
         confirmButton = { TextButton(onClick = { disclosure = false; onAgree() }) { Text("Agree and continue") } },
         dismissButton = { TextButton(onClick = { disclosure = false }) { Text("Cancel") } }
     )
+}
+
+@Composable private fun SettingsLink(title: String, summary: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+            Icon(painterResource(R.drawable.forward), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable private fun MenuActionsDialog(initial: List<NaviAction>, dismiss: () -> Unit, save: (List<NaviAction>) -> Unit) {
+    var draft by rememberSaveable { mutableStateOf(initial) }
+    val allState = when (draft.size) {
+        0 -> ToggleableState.Off
+        allMenuActions.size -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Open menu actions") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Text("Choose at least one action to show in the floating menu.", style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.fillMaxWidth().triStateToggleable(allState, role = Role.Checkbox, onClick = {
+                draft = if (allState == ToggleableState.On) emptyList() else allMenuActions
+            }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TriStateCheckbox(allState, onClick = null)
+                Text("Select all", fontWeight = FontWeight.Medium)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            for (action in allMenuActions) {
+                val checked = action in draft
+                Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = { include ->
+                    draft = if (include) draft + action else draft - action
+                }).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Checkbox(checked, onCheckedChange = null)
+                    Text(action.label)
+                }
+            }
+        }
+    }, confirmButton = {
+        TextButton(enabled = draft.isNotEmpty(), onClick = { save(draft) }) { Text("Save") }
+    }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
 }
 
 @Composable private fun StatusCard(state: SetupState, onShow: (Boolean) -> Unit, enable: () -> Unit, settings: () -> Unit) {
@@ -171,34 +258,26 @@ import dev.navi.overlay.NaviButton
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
 }
 
-@Composable private fun GestureRow(command: Command, gesture: String, action: String) {
+@Composable private fun GestureRow(gesture: Gesture, action: NaviAction, enabled: Boolean, edit: () -> Unit) {
     val ink = MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth().heightIn(min = 55.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = edit)
+        .heightIn(min = 55.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.size(32.dp).background(ink.copy(alpha = 0.09f), CircleShape), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(20.dp)) {
-                val u = size.width / 24f
-                val stroke = Stroke(1.7f*u, cap = StrokeCap.Round)
-                when (command) {
-                    Command.Back -> {
-                        drawLine(ink, Offset(4*u,12*u), Offset(20*u,12*u), stroke.width, StrokeCap.Round)
-                        drawPath(Path().apply { moveTo(11*u,5*u); lineTo(4*u,12*u); lineTo(11*u,19*u) }, ink, style = stroke)
-                    }
-                    Command.Recents -> {
-                        drawRect(ink, Offset(8*u,6*u), Size(12*u,14*u), style = stroke)
-                        drawLine(ink, Offset(4*u,4*u), Offset(4*u,16*u), stroke.width, StrokeCap.Round)
-                    }
-                    Command.OpenMenu -> for (y in listOf(7,12,17)) drawLine(ink, Offset(4*u,y*u), Offset(20*u,y*u), stroke.width, StrokeCap.Round)
-                }
-            }
+            Icon(painterResource(action.icon), null, Modifier.size(20.dp), tint = ink)
         }
-        Text(gesture, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-        Text(action, Modifier.widthIn(max = 120.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(gesture.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+        Text(action.label, Modifier.widthIn(max = 120.dp), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(painterResource(R.drawable.forward), null, Modifier.size(16.dp), tint = ink)
     }
 }
 
-@Composable private fun Practice(reduceMotion: Boolean) {
-    var response by rememberSaveable { mutableStateOf("Try a gesture here without leaving setup.") }
+@Composable private fun Practice(reduceMotion: Boolean, gestures: Map<Gesture, NaviAction>) {
+    var lastGesture by rememberSaveable(gestures) { mutableStateOf<Gesture?>(null) }
+    val response = lastGesture?.let { "${it.label} recognized. ${gestures.getValue(it).label}." }
+        ?: "Try a gesture here without leaving setup."
+    val report by rememberUpdatedState<(Gesture) -> Unit> { lastGesture = it }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -208,11 +287,7 @@ import dev.navi.overlay.NaviButton
             Text(response, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         AndroidView(factory = { context ->
-            NaviButton(context, { response = when (it) {
-                Command.Back -> "Single tap recognized. Back."
-                Command.Recents -> "Double tap recognized. Recent apps."
-                Command.OpenMenu -> "Long press recognized. On the floating button, slide to a control and lift."
-            } }).apply { contentDescription = "Practice Navi button" }
-        }, update = { it.reduceMotion = reduceMotion }, modifier = Modifier.size(dimensionResource(R.dimen.button_size)))
+            NaviButton(context, { report(it) }).apply { contentDescription = "Practice Navi button" }
+        }, update = { it.reduceMotion = reduceMotion; it.gestures = gestures }, modifier = Modifier.size(dimensionResource(R.dimen.button_size)))
     }
 }

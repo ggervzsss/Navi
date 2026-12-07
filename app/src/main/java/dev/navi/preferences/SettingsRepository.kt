@@ -1,6 +1,11 @@
 package dev.navi.preferences
 
 import android.content.Context
+import dev.navi.overlay.MenuSlots
+import dev.navi.actions.Gesture
+import dev.navi.actions.NaviAction
+import dev.navi.actions.allMenuActions
+import dev.navi.actions.defaultGestures
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.map
@@ -14,7 +19,10 @@ data class Favorite(val packageName: String, val activityName: String, val label
 
 data class UserSettings(
     val showButton: Boolean = true, val position: Position = Position(), val consent: Boolean = false,
-    val favorites: List<Favorite> = emptyList(), val reduceMotion: Boolean = false
+    val favorites: List<Favorite> = emptyList(), val reduceMotion: Boolean = false,
+    val gestures: Map<Gesture, NaviAction> = defaultGestures,
+    val menuActions: List<NaviAction> = allMenuActions,
+    val menuLayout: Map<NaviAction, Int> = emptyMap()
 )
 
 // Each line preserves the order. App labels may themselves contain punctuation or line breaks.
@@ -33,6 +41,9 @@ internal fun decodeFavorites(text: String): List<Favorite> = text.lineSequence()
 }.distinctBy { it.id }.toList()
 
 internal object Keys {
+    val slots = allMenuActions.associateWith { intPreferencesKey("menu_slot_${it.key}") }
+    val menuActions = stringSetPreferencesKey("menu_actions")
+    val gestures = Gesture.entries.associateWith { stringPreferencesKey("gesture_${it.key}") }
     val favorites = stringPreferencesKey("ordered_favorites")
     val shown = booleanPreferencesKey("show_button")
     val tucked = booleanPreferencesKey("tucked")
@@ -48,6 +59,16 @@ internal fun Preferences.toSettings() = UserSettings(
         this[Keys.tucked] ?: false),
     reduceMotion = this[Keys.reduceMotion] ?: false,
     consent = this[Keys.consent] ?: false,
+    gestures = Gesture.entries.associateWith { gesture ->
+        val key = this[Keys.gestures.getValue(gesture)]
+        NaviAction.entries.find { it.key == key } ?: gesture.default
+    },
+    menuActions = this[Keys.menuActions]?.let { keys ->
+        allMenuActions.filter { it.key in keys }.ifEmpty { allMenuActions }
+    } ?: allMenuActions,
+    menuLayout = Keys.slots.mapNotNull { (action, key) ->
+        this[key]?.takeIf { it in MenuSlots.slots }?.let { action to it }
+    }.toMap().let { if (it.isEmpty()) it else MenuSlots.complete(it) },
     favorites = decodeFavorites(this[Keys.favorites].orEmpty())
 )
 
@@ -55,6 +76,28 @@ class SettingsRepository(context: Context) {
     private val store = context.applicationContext.naviStore
     val settings = store.data.map { it.toSettings() }
 
+    suspend fun setMenuLayout(layout: Map<NaviAction, Int>) {
+        val saved = if (layout.isEmpty()) layout else MenuSlots.complete(layout)
+        store.edit { prefs ->
+            for ((action, key) in Keys.slots) {
+                val slot = saved[action]
+                if (slot == null) prefs.remove(key) else prefs[key] = slot
+            }
+        }
+    }
+
+    suspend fun setMenuActions(actions: List<NaviAction>) {
+        require(actions.isNotEmpty() && actions.all { it in allMenuActions })
+        val keys = actions.mapTo(mutableSetOf()) { it.key }
+        store.edit {
+            if (keys.size == allMenuActions.size) it.remove(Keys.menuActions) else it[Keys.menuActions] = keys
+        }
+    }
+
+    suspend fun assign(gesture: Gesture, action: NaviAction) {
+        val key = Keys.gestures.getValue(gesture)
+        store.edit { if (action == gesture.default) it.remove(key) else it[key] = action.key }
+    }
     suspend fun show(value: Boolean) { store.edit { it[Keys.shown] = value } }
     suspend fun reduceMotion(value: Boolean) { store.edit { it[Keys.reduceMotion] = value } }
     suspend fun acceptDisclosure() { store.edit { it[Keys.consent] = true } }

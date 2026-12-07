@@ -53,7 +53,7 @@ class SetupActivity : ComponentActivity() {
             NaviTheme {
                 if (picker) FavoritePicker(state.settings?.favorites.orEmpty(), model.launchable.collectAsStateWithLifecycle().value,
                     onDone = { picker = false }, toggle = model::toggle, reorder = model::reorder)
-                else SetupScreen(state, model::show, model::reduceMotion, onAgree = {
+                else SetupScreen(state, model::show, model::reduceMotion, model::assign, model::setMenuActions, model::setMenuLayout, onAgree = {
                     lifecycleScope.launch {
                         model.consent()
                         if (!state.enabled) openSettings()

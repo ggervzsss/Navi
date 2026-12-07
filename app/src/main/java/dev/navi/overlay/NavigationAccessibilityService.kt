@@ -29,7 +29,7 @@ class NavigationAccessibilityService : AccessibilityService() {
     private val dispatcher by lazy { NavigationDispatcher(this) }
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_SCREEN_OFF) clearOverlay() else reconcile()
+            reconcile()
         }
     }
 
@@ -69,13 +69,29 @@ class NavigationAccessibilityService : AccessibilityService() {
 
     private fun reconcile(attempt: Int = 0) {
         val saved = settings
-        if (saved == null || !saved.consent || !saved.showButton || !unlocked()) {
+        if (saved == null || !saved.consent || !saved.showButton) {
             clearOverlay()
+            return
+        }
+        if (!unlocked()) {
+            clearOverlay()
+            // On some phones USER_PRESENT arrives before the keyguard finishes dismissing.
+            // Screen-off and visibility changes cancel this check through clearOverlay().
+            val power = getSystemService(PowerManager::class.java)
+            if (power.isInteractive) retry = scope?.launch {
+                var interval = 200L
+                while (power.isInteractive && !unlocked()) {
+                    delay(interval)
+                    interval = (interval * 2).coerceAtMost(2000L)
+                }
+                retry = null
+                reconcile()
+            }
             return
         }
         try {
             val ui = controller ?: createController().also { controller = it }
-            ui.show(saved.position, saved.favorites, saved.reduceMotion)
+            ui.show(saved)
             retry?.cancel()
             retry = null
         } catch (_: WindowManager.BadTokenException) {
@@ -99,16 +115,12 @@ class NavigationAccessibilityService : AccessibilityService() {
             context, windowContext.getSystemService(WindowManager::class.java), app.shortcuts,
             { command ->
                 if (unlocked() && !dispatcher.run(command)) {
-                    val label = if (command == Command.Back) "Back" else "Recent apps"
+                    val label = command.label
                     Toast.makeText(this, "$label is unavailable on this screen.", Toast.LENGTH_SHORT).show()
                 }
             },
             { position -> scope?.launch { app.settings.move(position) } },
             { scope?.launch { app.settings.show(false) } },
-            {
-                if (unlocked() && !performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT))
-                    Toast.makeText(this, "Screenshot is unavailable on this screen.", Toast.LENGTH_SHORT).show()
-            },
             { visible -> app.buttonVisible.value = visible }
         )
     }

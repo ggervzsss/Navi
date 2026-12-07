@@ -1,7 +1,7 @@
 package dev.navi
 
 import androidx.datastore.preferences.core.*
-import dev.navi.actions.NavigationDispatcher
+import dev.navi.actions.*
 import dev.navi.overlay.*
 import dev.navi.preferences.*
 import dev.navi.setup.SetupState
@@ -72,13 +72,86 @@ class NavigationTest {
         assertEquals(apps.reversed(), decodeFavorites(encodeFavorites(apps.reversed())))
     }
 
+    @Test fun unknownOrMissingGestureAssignmentsKeepTheirOwnDefaults() {
+        val prefs = mutablePreferencesOf(Keys.gestures.getValue(Gesture.Hold) to "retired",
+            Keys.gestures.getValue(Gesture.SingleTap) to NaviAction.Power.key)
+        val gestures = prefs.toSettings().gestures
+        assertEquals(NaviAction.Power, gestures[Gesture.SingleTap])
+        assertEquals(NaviAction.Recents, gestures[Gesture.DoubleTap])
+        assertEquals(NaviAction.OpenMenu, gestures[Gesture.Hold])
+    }
+
+    @Test fun menuSelectionUsesSupportedActionsInFanOrder() {
+        val prefs = mutablePreferencesOf(Keys.menuActions to setOf("back", "volume", "open_menu", "unknown"))
+        assertEquals(listOf(NaviAction.Volume, NaviAction.Back), prefs.toSettings().menuActions)
+        prefs[Keys.menuActions] = setOf("retired")
+        assertEquals(allMenuActions, prefs.toSettings().menuActions)
+        assertEquals(allMenuActions, emptyPreferences().toSettings().menuActions)
+    }
+
+    @Test fun menuSlotsRepairPartialLayoutsAndSwapWithoutLosingHiddenActions() {
+        val prefs = mutablePreferencesOf(Keys.slots.getValue(NaviAction.Volume) to 7,
+            Keys.slots.getValue(NaviAction.Back) to 7, Keys.slots.getValue(NaviAction.Power) to 99)
+        val layout = prefs.toSettings().menuLayout
+        assertEquals(7, layout[NaviAction.Volume])
+        assertEquals(allMenuActions.size, layout.values.toSet().size)
+        assertTrue(layout.values.all { it in MenuSlots.slots })
+        val previous = layout.getValue(NaviAction.Back)
+        val swapped = MenuSlots.move(layout, NaviAction.Back, 7)
+        assertEquals(previous, swapped[NaviAction.Volume])
+        assertEquals(7, swapped[NaviAction.Back])
+        assertTrue(emptyPreferences().toSettings().menuLayout.isEmpty())
+    }
+
+    @Test fun menuSlotsMirrorAndStayReachableAtCornersAfterRotation() {
+        val slots = MenuSlots.defaults.values.toList()
+        for ((w, h) in listOf(360 to 720, 720 to 320, 640 to 184)) {
+            for (y in listOf(28, h / 2, h - 28)) {
+                val left = fitMenuSlots(slots, MenuPoint(28, y), false, w, h, 26, 60)
+                val right = fitMenuSlots(slots, MenuPoint(w - 28, y), true, w, h, 26, 60)
+                assertEquals(slots.toSet(), left.keys)
+                assertEquals(slots.size, left.values.toSet().size)
+                for ((slot, p) in left) {
+                    assertEquals(MenuPoint(w - p.x, p.y), right[slot])
+                    assertTrue(p.x in 26..w - 26 && p.y in 26..h - 26)
+                    assertTrue(p.distanceSquared(MenuPoint(28, y)) in 52L * 52..310L * 310)
+                    val spot = MenuSlots.spots.first { it.id == slot }
+                    val preferred = MenuPoint(28 + spot.inward, y + spot.down)
+                    if (preferred.y in 26..h - 26) assertEquals(preferred, p)
+                    assertTrue(left.values.none { it != p && kotlin.math.abs(it.x - p.x) < 52 && kotlin.math.abs(it.y - p.y) < 52 })
+                }
+            }
+        }
+    }
+
+    @Test fun automaticFanOrdersEverySelectionAroundTheHubAndEditorStartsAtTheSameSpots() {
+        for (count in 1..allMenuActions.size) {
+            val actions = allMenuActions.takeLast(count)
+            val layout = MenuSlots.layout(actions, emptyMap())
+            val spots = actions.map { a -> MenuSlots.spots.first { it.id == layout[a] } }
+            assertEquals(spots.map { -it.down }, spots.reversed().map { it.down })
+            assertEquals(spots.map { it.inward }, spots.reversed().map { it.inward })
+            assertTrue(spots.zipWithNext().all { (a, b) -> a.down < b.down })
+            assertEquals(layout, MenuSlots.layout(actions, layout))
+        }
+    }
+
+    @Test fun powerAndScreenActionsUseSystemControls() {
+        val ids = mutableListOf<Int>()
+        val dispatcher = NavigationDispatcher({ true }, ids::add)
+        listOf(NaviAction.Power, NaviAction.Lock, NaviAction.Screenshot)
+            .forEach { assertTrue(dispatcher.run(it)) }
+        assertEquals(listOf(6, 8, 9), ids)
+        assertFalse(NavigationDispatcher({ throw SecurityException() }, ids::add).run(NaviAction.Lock))
+    }
+
     @Test fun unavailableOrDeclinedActionNeverRetries() {
         val calls = mutableListOf<Int>()
-        assertFalse(NavigationDispatcher({ false }, { calls.add(it) }).run(Command.Back))
+        assertFalse(NavigationDispatcher({ false }, { calls.add(it) }).run(NaviAction.Back))
         assertTrue(calls.isEmpty())
-        assertFalse(NavigationDispatcher({ true }, { calls.add(it); false }).run(Command.Recents))
+        assertFalse(NavigationDispatcher({ true }, { calls.add(it); false }).run(NaviAction.Recents))
         assertEquals(listOf(3), calls)
-        assertTrue(NavigationDispatcher({ true }, { calls.add(it) }).run(Command.Back))
+        assertTrue(NavigationDispatcher({ true }, { calls.add(it) }).run(NaviAction.Back))
         assertEquals(listOf(3, 1), calls)
     }
 }

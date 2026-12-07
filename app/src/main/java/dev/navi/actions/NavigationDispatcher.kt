@@ -2,7 +2,6 @@ package dev.navi.actions
 
 import android.accessibilityservice.AccessibilityService
 import android.os.Build
-import dev.navi.overlay.Command
 
 internal class NavigationDispatcher(private val available: (Int) -> Boolean, private val perform: (Int) -> Boolean) {
     constructor(service: AccessibilityService) : this(
@@ -10,11 +9,14 @@ internal class NavigationDispatcher(private val available: (Int) -> Boolean, pri
         service::performGlobalAction
     )
 
-    fun run(command: Command): Boolean {
-        val id = when (command) {
-            Command.Back -> AccessibilityService.GLOBAL_ACTION_BACK
-            Command.Recents -> AccessibilityService.GLOBAL_ACTION_RECENTS
-            Command.OpenMenu -> return false
+    fun run(action: NaviAction): Boolean {
+        val id = when (action) {
+            NaviAction.Back -> AccessibilityService.GLOBAL_ACTION_BACK
+            NaviAction.Recents -> AccessibilityService.GLOBAL_ACTION_RECENTS
+            NaviAction.Power -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
+            NaviAction.Lock -> AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
+            NaviAction.Screenshot -> AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT
+            else -> return false
         }
         return try { available(id) && perform(id) } catch (_: SecurityException) { false }
     }

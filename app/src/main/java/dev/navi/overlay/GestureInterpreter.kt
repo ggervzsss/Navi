@@ -1,16 +1,15 @@
 package dev.navi.overlay
 
+import dev.navi.actions.Gesture
 import kotlin.math.hypot
 
-// Let an already-timestamped second DOWN reach the UI thread before committing Back.
+// Let an already-timestamped second DOWN reach the UI thread before committing a single tap.
 // Eligibility still uses the double-tap window and the event timestamps.
 private const val INPUT_DELIVERY_GRACE_MS = 16L
 
 // A quick tap can roll farther than the drag slop while the fingertip flattens.
 // A deliberate drag either lasts longer than this or travels well past the wider slop.
 private const val TAP_ROLL_MS = 150L
-
-enum class Command { Back, Recents, OpenMenu }
 
 /** Both callbacks run on the input thread. Cancelling a timer invalidates its callback. */
 interface Deadlines {
@@ -23,7 +22,7 @@ class GestureInterpreter(
     private val doubleSlop: Float,
     private val doubleTimeout: Long,
     private val holdTimeout: Long,
-    private val command: (Command) -> Unit,
+    private val onGesture: (Gesture) -> Unit,
     private val move: (dx: Float, dy: Float) -> Unit,
     private val finishMove: (save: Boolean) -> Unit,
     private val aim: (Float, Float) -> Unit = { _, _ -> },
@@ -40,7 +39,7 @@ class GestureInterpreter(
     private var downX = 0f
     private var downY = 0f
     private var lastUp: Long? = null
-    private var backPending = false
+    private var singlePending = false
     private var downTime = 0L
     private var movedWhileHeld = false
     private var cancelHold: (() -> Unit)? = null
@@ -50,16 +49,16 @@ class GestureInterpreter(
         val previousUp = lastUp
         val second = !tucked && previousUp != null && time - previousUp in 0..doubleTimeout &&
             hypot(x - downX, y - downY) <= doubleSlop
-        val sendBack = backPending && !second
+        val sendSingle = singlePending && !second
         clearPending()
-        if (sendBack) command(Command.Back)
+        if (sendSingle) onGesture(Gesture.SingleTap)
         downX = x
         downY = y
         downTime = time
         if (second) {
-            // Recents starts on contact. The rest of this touch is ignored.
+            // The double tap fires on contact. The rest of this touch is ignored.
             phase = Phase.Idle
-            command(Command.Recents)
+            onGesture(Gesture.DoubleTap)
             return
         }
         if (tucked) {
@@ -71,7 +70,7 @@ class GestureInterpreter(
             if (phase == Phase.Down) {
                 phase = Phase.Held
                 movedWhileHeld = false
-                command(Command.OpenMenu)
+                onGesture(Gesture.Hold)
             }
         }
     }
@@ -101,21 +100,21 @@ class GestureInterpreter(
             Phase.Held -> releaseHeld(movedWhileHeld)
             Phase.Restoring -> {
                 restore()
-                if (time - downTime < holdTimeout) awaitSecondTap(time, sendBack = false)
+                if (time - downTime < holdTimeout) awaitSecondTap(time, sendSingle = false)
             }
-            Phase.Down -> awaitSecondTap(time, sendBack = true)
+            Phase.Down -> awaitSecondTap(time, sendSingle = true)
             else -> Unit
         }
     }
 
-    private fun awaitSecondTap(time: Long, sendBack: Boolean) {
+    private fun awaitSecondTap(time: Long, sendSingle: Boolean) {
         lastUp = time
-        backPending = sendBack
+        singlePending = sendSingle
         cancelSingle = deadlines.schedule(time + doubleTimeout + INPUT_DELIVERY_GRACE_MS) {
             lastUp = null
             cancelSingle = null
-            backPending = false
-            if (sendBack) command(Command.Back)
+            singlePending = false
+            if (sendSingle) onGesture(Gesture.SingleTap)
         }
     }
 
@@ -133,6 +132,6 @@ class GestureInterpreter(
         cancelSingle?.invoke()
         cancelSingle = null
         lastUp = null
-        backPending = false
+        singlePending = false
     }
 }

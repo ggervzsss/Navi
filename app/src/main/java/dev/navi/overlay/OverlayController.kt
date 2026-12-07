@@ -7,7 +7,10 @@ import android.graphics.PixelFormat
 import android.graphics.Point
 import android.os.Build
 import android.os.Looper
+import dev.navi.actions.allMenuActions
+import dev.navi.actions.NaviAction
 import dev.navi.actions.AppShortcuts
+import dev.navi.preferences.UserSettings
 import dev.navi.preferences.Favorite
 import android.view.*
 import android.view.accessibility.AccessibilityManager
@@ -26,16 +29,17 @@ internal class OverlayController(
     private val context: Context,
     private val wm: WindowManager,
     private val shortcuts: AppShortcuts,
-    private val navigate: (Command) -> Unit,
+    private val navigate: (NaviAction) -> Unit,
     private val save: (Position) -> Unit,
     private val hide: () -> Unit,
-    private val screenshot: () -> Unit,
     private val reportVisibility: (Boolean) -> Unit
 ) {
     private val size = context.resources.getDimensionPixelSize(R.dimen.button_size)
     private val attachmentReach = context.dp(24)
     private var button: NaviButton? = null
     private var fan: FanMenu? = null
+    private var menuLayout = emptyMap<NaviAction, Int>()
+    private var menuActions = allMenuActions
     private var fanCache: FanMenu? = null
     private var panel: ControlsPanel? = null
     private var favorites: List<Favorite> = emptyList()
@@ -90,7 +94,17 @@ internal class OverlayController(
         return Travel(0, top, maxOf(0, area.x - size), maxOf(top, area.y - size - top))
     }
 
-    fun show(saved: Position, savedFavorites: List<Favorite>, reduceMotion: Boolean) {
+    fun show(settings: UserSettings) {
+        val saved = settings.position
+        val savedFavorites = settings.favorites
+        val reduceMotion = settings.reduceMotion
+        menuLayout = settings.menuLayout
+        fanCache?.positions = menuLayout
+        if (settings.menuActions != menuActions) {
+            menuActions = settings.menuActions
+            fanCache?.setActions(menuActions)
+        }
+        button?.gestures = settings.gestures
         if (favorites != savedFavorites) {
             favorites = savedFavorites
             panel?.favoritesChanged()
@@ -105,8 +119,8 @@ internal class OverlayController(
             place()
             return
         }
-        val view = NaviButton(context, { action ->
-            if (action == Command.OpenMenu) openMenu() else navigate(action)
+        val view = NaviButton(context, { gesture ->
+            button?.let { selectAction(it.gestures.getValue(gesture)) }
         }, startMove = {
             button?.removeCallbacks(relax)
             boost(true)
@@ -131,6 +145,7 @@ internal class OverlayController(
             aim = { x, y -> fan?.aim(x, y) }, releaseHeld = { fan?.release(it) },
             cancelHeld = { if (fan != null) dismissMenu(true) },
             endTouch = { button?.postDelayed(relax, BOOST_LINGER_MS) }, hideButton = hide, reportVisibility = reportVisibility)
+        view.gestures = settings.gestures
         view.reduceMotion = reduceMotion
         view.edgeAttachment = if (saved.right) 1f else -1f
         view.dock(saved.tucked, false)
@@ -199,26 +214,48 @@ internal class OverlayController(
         bindBack(menu)
     }
 
-    private fun newFan(anchor: NaviButton) = FanMenu(context, anchor, position.right, ::selectAction) { dismissMenu(true) }
+    private fun newFan(anchor: NaviButton) = FanMenu(context, anchor, position.right, menuActions, menuLayout, ::selectAction) { dismissMenu(true) }
 
-    private fun selectAction(action: FanAction) {
+    private fun selectAction(action: NaviAction) {
+        val closingFan = fan != null
         dismissMenu(false)
-        val page = action.page
-        if (page == null) {
-            val anchor = button ?: return
-            // Let SurfaceFlinger present the unobstructed app before asking Android to capture it.
-            anchor.visibility = View.INVISIBLE
-            anchor.postOnAnimation {
-                anchor.postOnAnimation {
-                    if (button === anchor) {
-                        // Queue restoration first so even an unavailable action restores the button.
-                        anchor.postDelayed({ anchor.visibility = View.VISIBLE }, 800)
-                        screenshot()
+        when (action) {
+            NaviAction.OpenMenu -> openMenu()
+            NaviAction.Volume -> openPanel(ControlPage.Media)
+            NaviAction.Brightness -> openPanel(ControlPage.Brightness)
+            NaviAction.Favorites -> openPanel(ControlPage.Favorites)
+            NaviAction.Screenshot -> captureScreen()
+            NaviAction.Back -> {
+                val anchor = button
+                if (closingFan && anchor != null) {
+                    // Give Android a frame to return input focus to the app underneath the fan.
+                    anchor.postOnAnimation {
+                        anchor.postOnAnimation {
+                            if (button === anchor && fan == null && panel == null) navigate(action)
+                        }
                     }
+                } else navigate(action)
+            }
+            NaviAction.Recents, NaviAction.Lock, NaviAction.Power -> navigate(action)
+        }
+    }
+
+    private fun captureScreen() {
+        val anchor = button ?: return
+        // Let SurfaceFlinger present the unobstructed app before asking Android to capture it.
+        anchor.visibility = View.INVISIBLE
+        anchor.postOnAnimation {
+            anchor.postOnAnimation {
+                if (button === anchor) {
+                    // Queue restoration first so even an unavailable action restores the button.
+                    anchor.postDelayed({ anchor.visibility = View.VISIBLE }, 800)
+                    navigate(NaviAction.Screenshot)
                 }
             }
-            return
         }
+    }
+
+    private fun openPanel(page: ControlPage) {
         val controls = ControlsPanel(context, shortcuts, { favorites }, page, { dismissMenu(true) }, ::openMenu) {
             panel?.let { wm.updateViewLayout(it, panelParams(it)) }
         }

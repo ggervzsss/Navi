@@ -1,12 +1,13 @@
 package dev.navi
 
 import dev.navi.overlay.*
+import dev.navi.actions.Gesture
 import org.junit.Assert.*
 import org.junit.Test
 
 class GestureTest {
     private val queue = sortedMapOf<Long, () -> Unit>()
-    private val commands = mutableListOf<Command>()
+    private val commands = mutableListOf<Gesture>()
     private val moves = mutableListOf<Pair<Float, Float>>()
     private val finished = mutableListOf<Boolean>()
     private val aimed = mutableListOf<Pair<Float, Float>>()
@@ -33,11 +34,11 @@ class GestureTest {
         tap(0); advance(319)
         assertTrue(commands.isEmpty())
         advance(336)
-        assertEquals(listOf(Command.Back), commands)
+        assertEquals(listOf(Gesture.SingleTap), commands)
     }
     @Test fun slowValidDoubleSendsRecentsOnly() {
         tap(0); tap(312); advance(2000)
-        assertEquals(listOf(Command.Recents), commands)
+        assertEquals(listOf(Gesture.DoubleTap), commands)
     }
     @Test fun timelySecondTouchDeliveredJustAfterTheDeadlineStillPairs() {
         tap(0)
@@ -45,13 +46,13 @@ class GestureTest {
         input.down(0f, 0f, 320)
         input.up(0f, 0f, 360)
         advance(1000)
-        assertEquals(listOf(Command.Recents), commands)
+        assertEquals(listOf(Gesture.DoubleTap), commands)
     }
     @Test fun lateSecondTouchDuringDeliveryGraceIsAnIndependentTap() {
         tap(0)
         tap(321)
         advance(1000)
-        assertEquals(listOf(Command.Back, Command.Back), commands)
+        assertEquals(listOf(Gesture.SingleTap, Gesture.SingleTap), commands)
     }
     @Test fun thumbDriftDuringEitherTapDoesNotStartADrag() {
         input.down(0f, 0f, 0)
@@ -61,7 +62,7 @@ class GestureTest {
         input.motion(23f, 10f)
         input.up(25f, 11f, 250)
         advance(1000)
-        assertEquals(listOf(Command.Recents), commands)
+        assertEquals(listOf(Gesture.DoubleTap), commands)
         assertTrue(moves.isEmpty())
     }
     @Test fun restoringTapCanStartADoubleWithoutSendingBack() {
@@ -70,7 +71,7 @@ class GestureTest {
         assertEquals(1, restores)
         tap(320)
         advance(1000)
-        assertEquals(listOf(Command.Recents), commands)
+        assertEquals(listOf(Gesture.DoubleTap), commands)
     }
     @Test fun restoringOnceOrHoldingTheTabOnlyRestoresIt() {
         input.down(0f, 0f, 0, tucked = true)
@@ -82,7 +83,7 @@ class GestureTest {
         tap(1900)
         advance(3000)
         assertEquals(2, restores)
-        assertEquals(listOf(Command.Back), commands)
+        assertEquals(listOf(Gesture.SingleTap), commands)
     }
     @Test fun draggingOrCancellingTheTabDoesNotPrimeADouble() {
         input.down(0f, 0f, 0, tucked = true)
@@ -93,15 +94,15 @@ class GestureTest {
         advance(1000)
         assertEquals(listOf(true, false), finished)
         assertEquals(0, restores)
-        assertEquals(listOf(Command.Back), commands)
+        assertEquals(listOf(Gesture.SingleTap), commands)
     }
     @Test fun twoSlowOrDistantTapsStaySeparate() {
         tap(0); tap(400); tap(450, 50f); advance(1000)
-        assertEquals(List(3) { Command.Back }, commands)
+        assertEquals(List(3) { Gesture.SingleTap }, commands)
     }
     @Test fun holdDoesNotClickOnRelease() {
         input.down(0f, 0f, 0); advance(500); input.up(0f, 0f, 900); advance(1500)
-        assertEquals(listOf(Command.OpenMenu), commands)
+        assertEquals(listOf(Gesture.Hold), commands)
     }
     @Test fun heldPointerAimsInScreenCoordinatesWithoutMovingTheButton() {
         input.down(100f, 200f, 0)
@@ -113,7 +114,7 @@ class GestureTest {
         assertEquals(listOf(true), releases)
         assertTrue(moves.isEmpty())
         assertTrue(finished.isEmpty())
-        assertEquals(listOf(Command.OpenMenu), commands)
+        assertEquals(listOf(Gesture.Hold), commands)
     }
 
     @Test fun stationaryReleaseAndInterruptedHoldDoNotCommitASelection() {
@@ -127,7 +128,7 @@ class GestureTest {
         input.up(40f, 100f, 1700)
         assertEquals(listOf(false), releases)
         assertEquals(1, cancelledHolds)
-        assertEquals(listOf(Command.OpenMenu, Command.OpenMenu), commands)
+        assertEquals(listOf(Gesture.Hold, Gesture.Hold), commands)
     }
 
     @Test fun dragCancelsHoldAndSendsNoNavigation() {
@@ -139,15 +140,15 @@ class GestureTest {
     }
     @Test fun secondTouchOpensRecentsOnContactAndTheRestOfItIsIgnored() {
         tap(0); input.down(1f, 1f, 100)
-        assertEquals(listOf(Command.Recents), commands)
+        assertEquals(listOf(Gesture.DoubleTap), commands)
         input.motion(40f, 1f, 150); advance(900); input.up(60f, 1f, 950); advance(1400)
-        assertEquals(listOf(Command.Recents), commands)
+        assertEquals(listOf(Gesture.DoubleTap), commands)
         assertTrue(moves.isEmpty())
         assertTrue(finished.isEmpty())
     }
     @Test fun quickTapThatRollsPastTheDragSlopIsStillATap() {
         input.down(0f, 0f, 0); input.motion(14f, 10f, 30); input.up(16f, 12f, 70); advance(1000)
-        assertEquals(listOf(Command.Back), commands)
+        assertEquals(listOf(Gesture.SingleTap), commands)
         assertTrue(moves.isEmpty())
     }
     @Test fun sameRollAfterTheTapIntervalOrAFastFlickIsADrag() {
