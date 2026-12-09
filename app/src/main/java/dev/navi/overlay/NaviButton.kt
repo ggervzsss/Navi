@@ -2,13 +2,18 @@ package dev.navi.overlay
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
@@ -16,6 +21,7 @@ import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
+import androidx.core.content.ContextCompat
 import dev.navi.R
 import dev.navi.actions.Gesture
 import dev.navi.actions.defaultGestures
@@ -23,10 +29,18 @@ import kotlin.math.roundToInt
 
 // A single tap waits this long for a second tap, so the window is capped below Android's 300 ms default.
 private const val DOUBLE_TAP_WINDOW_MS = 250L
-// After a touch the particle field swirls for this long and comes to rest. A resting button draws nothing.
+// After a touch the particle field swirls for this long and settles back into its ambient drift.
 private const val AWAKE_MS = 1600L
 // Seconds of particle motion per second at the moment of a touch.
 private const val SWIRL = 8f
+// Seconds of particle motion per second while the button is left alone: a slow, continuous drift.
+private const val AMBIENT = .55f
+// The ambient drift moves well under a pixel a frame, so about six frames a second look smooth. Each frame has a
+// fixed cost in Android's pipeline, so the interval, not the artwork, sets the idle cost.
+private const val AMBIENT_FRAME_MS = 160L
+// The rim's highlight sways this many degrees either side of the upper left, once every period.
+private const val GLINT_SWAY = 24f
+private const val GLINT_PERIOD_MS = 7000f
 
 internal fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
@@ -71,6 +85,15 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
     private var lastFrame = 0L
     private var awakeUntil = 0L
     private var bright = true
+    private var powerSaving = false
+    // One pending ambient frame at most. A second chain would double the redraw rate and never end.
+    private val ambientFrame = Runnable { invalidate() }
+    private val power = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            powerSaving = context.getSystemService(PowerManager::class.java).isPowerSaveMode
+            invalidate()
+        }
+    }
     private var touching = false
     private var tracker: VelocityTracker? = null
     /** Horizontal speed of the last release in pixels per second. */
@@ -131,6 +154,9 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         } else { amount = target; invalidate() }
     }
 
+    // Dimming at rest then applies to each stroke, instead of re-rendering the button offscreen every frame.
+    override fun hasOverlappingRendering() = false
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (toggleTuck != null) systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
@@ -149,16 +175,31 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         invalidate()
     }
 
+    /**
+     * After a touch the field swirls at the display's full rate. Otherwise it drifts and the rim's highlight
+     * sways at [AMBIENT_FRAME_MS] intervals, which keeps the GPU and the display's refresh rate low.
+     * The drift stops when the button is tucked or hidden, with Reduce motion, and in Battery Saver.
+     */
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
         val active = motionAllowed
         val energy = if (active) ((awakeUntil - now).toFloat() / AWAKE_MS).coerceIn(0f, 1f) else 0f
-        // The field slows to a stop instead of freezing mid-turn.
-        if (energy > 0f && lastFrame != 0L) phase += minOf(now - lastFrame, 50L) / 1000f * SWIRL * energy * energy
-        lastFrame = if (energy > 0f) now else 0L
+        val drifting = active && !powerSaving && amount < 1f && isShown && windowVisibility == VISIBLE
         val pulse = if (active) (1f - (now - pulseStart) / 300f).coerceIn(0f, 1f) else 0f
-        art.draw(canvas, width, height, amount, edgeAttachment, phase, pulse, isFocused && !isInTouchMode)
-        if ((energy > 0f || pulse > 0f) && isShown && windowVisibility == VISIBLE && amount < 1f) postInvalidateOnAnimation()
+        val rate = (if (drifting) AMBIENT else 0f) + SWIRL * energy * energy
+        // A long gap, such as time spent hidden, resumes the field where it stopped.
+        if (rate > 0f && lastFrame != 0L) phase += minOf(now - lastFrame, 150L) / 1000f * rate
+        lastFrame = if (rate > 0f) now else 0L
+        val glint = if (drifting) GLINT_SWAY * kotlin.math.sin(now % GLINT_PERIOD_MS.toLong() / GLINT_PERIOD_MS * 2f * Math.PI.toFloat())
+            else 0f
+        val fast = (energy > 0f || pulse > 0f) && isShown && windowVisibility == VISIBLE && amount < 1f
+        // While the shape is still, its glass is a cached bitmap. Dragging and tucking reshape it every frame.
+        val still = morph?.isRunning != true && (edgeAttachment == 0f || kotlin.math.abs(edgeAttachment) == 1f)
+        art.draw(canvas, width, height, amount, edgeAttachment, phase, pulse, isFocused && !isInTouchMode, glint, reuse = still)
+        removeCallbacks(ambientFrame)
+        if (Build.VERSION.SDK_INT >= 35) requestedFrameRate =
+            if (fast) REQUESTED_FRAME_RATE_CATEGORY_DEFAULT else REQUESTED_FRAME_RATE_CATEGORY_LOW
+        if (fast) postInvalidateOnAnimation() else if (drifting) postDelayed(ambientFrame, AMBIENT_FRAME_MS)
     }
 
     private fun track(event: MotionEvent) {
@@ -225,17 +266,29 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         super.onAttachedToWindow()
         context.contentResolver.registerContentObserver(
             Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationSettings)
+        powerSaving = context.getSystemService(PowerManager::class.java).isPowerSaveMode
+        ContextCompat.registerReceiver(context, power, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
         wake()
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         reportVisibility?.invoke(isVisible && isAttachedToWindow)
+        // Drawing stops while hidden. Showing the button again resumes the drift.
+        if (isVisible) invalidate()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) invalidate()
     }
 
     override fun onDetachedFromWindow() {
         reportVisibility?.invoke(false)
         context.contentResolver.unregisterContentObserver(animationSettings)
+        context.unregisterReceiver(power)
+        removeCallbacks(ambientFrame)
         cancelInput()
         removeCallbacks(rest)
         animate().cancel()

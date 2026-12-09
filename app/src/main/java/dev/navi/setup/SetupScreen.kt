@@ -77,7 +77,7 @@ private val NaviType = Typography().run {
     ), typography = NaviType, shapes = NaviShapes, content = content)
 }
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<NaviAction>, Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onFavorites: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<NaviAction>, Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
     var editingMenu by rememberSaveable { mutableStateOf(false) }
     val gestures = state.settings?.gestures ?: defaultGestures
@@ -92,7 +92,7 @@ private val NaviType = Typography().run {
         return
     }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.glassBackdrop().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(scroll)
                 .padding(horizontal = PageEdge).padding(top = 12.dp, bottom = 32.dp)) {
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
@@ -120,8 +120,8 @@ private val NaviType = Typography().run {
                     SettingRow("Customize menu", "$menuCount of ${allMenuActions.size} shown",
                         enabled = settings != null) { editingMenu = true }
                     RowDivider()
-                    val count = settings?.favorites?.size ?: 0
-                    SettingRow("Favorite apps", if (count == 0) "None" else "$count saved", onClick = onFavorites)
+                    val count = settings?.apps?.size ?: 0
+                    SettingRow("Choose apps", if (count == 0) "None" else "$count chosen", onClick = onChooseApps)
                 }
 
                 SectionHeading("Accessibility")
@@ -167,7 +167,7 @@ private val NaviType = Typography().run {
     }
     if (disclosure) AlertDialog(
         onDismissRequest = { disclosure = false }, title = { Text("Allow accessibility access?") },
-        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening Android’s power menu and locking the screen. It handles touches on its own controls. It does not read screen content, record touches in other apps, or collect or share activity data.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
+        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening notifications, Quick Settings and Android’s power menu, and locking the screen. It handles touches on its own controls. It does not read screen content, record touches in other apps, or collect or share activity data.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
         confirmButton = { TextButton(onClick = { disclosure = false; onAgree() }) { Text("Agree and continue") } },
         dismissButton = { TextButton(onClick = { disclosure = false }) { Text("Cancel") } }
     )
@@ -178,9 +178,29 @@ private val NaviType = Typography().run {
         style = MaterialTheme.typography.titleLarge)
 }
 
-/** Related rows share one surface. Groups never nest. */
+// Setup's groups are the overlay's frosted glass, laid flat: a faint white frost brighter at the top and a rim lit from above.
+private val GroupFrost = Brush.verticalGradient(listOf(Color(0x1CFFFFFF), Color(0x0DFFFFFF)))
+private val GroupRim = Brush.verticalGradient(listOf(Color(0x3DFFFFFF), Color(0x0FFFFFFF)))
+
+/** Related rows share one frosted surface. Groups never nest. */
 @Composable internal fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface), content = content)
+    val shape = MaterialTheme.shapes.large
+    Column(modifier.fillMaxWidth().clip(shape).background(GroupFrost).border(1.dp, GroupRim, shape), content = content)
+}
+
+/**
+ * Two soft, cool glows behind every setup page. Glass reads as glass only with something behind it,
+ * and these echo the light XOS's frosted panels pick up from the wallpaper.
+ */
+internal fun Modifier.glassBackdrop() = drawWithCache {
+    val upper = Brush.radialGradient(listOf(Color(0x2B9AA9BD), Color.Transparent),
+        center = Offset(size.width * .95f, size.height * .02f), radius = size.width * 1.05f)
+    val lower = Brush.radialGradient(listOf(Color(0x1C7F8DA3), Color.Transparent),
+        center = Offset(0f, size.height * .78f), radius = size.width * .95f)
+    onDrawBehind {
+        drawRect(upper)
+        drawRect(lower)
+    }
 }
 
 @Composable internal fun RowDivider() {
@@ -222,7 +242,7 @@ private val NaviType = Typography().run {
     val shape = MaterialTheme.shapes.large
     // The card is the same smoked glass as the floating controls, made opaque for text.
     val fill = remember { Glass.sheet.map { Color(it) } }
-    val rim = remember { Glass.rim.map { Color(it).copy(alpha = .55f) } }
+    val rim = remember { Glass.rim.map { Color(it).let { c -> c.copy(alpha = c.alpha * .7f) } } }
     Column(Modifier.fillMaxWidth().clip(shape).background(Brush.linearGradient(fill)).border(1.dp, Brush.linearGradient(rim), shape)
         .drawWithCache {
             // A softly lit orbital horizon links setup to the launcher's silver lens.

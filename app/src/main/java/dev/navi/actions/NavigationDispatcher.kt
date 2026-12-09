@@ -12,6 +12,9 @@ internal class NavigationDispatcher(private val available: (Int) -> Boolean, pri
     fun run(action: NaviAction): Boolean {
         val id = when (action) {
             NaviAction.Back -> AccessibilityService.GLOBAL_ACTION_BACK
+            NaviAction.Home -> AccessibilityService.GLOBAL_ACTION_HOME
+            NaviAction.Notifications -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
+            NaviAction.ControlCenter -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
             NaviAction.Recents -> AccessibilityService.GLOBAL_ACTION_RECENTS
             NaviAction.Power -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
             NaviAction.Lock -> AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN

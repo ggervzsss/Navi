@@ -62,7 +62,7 @@ import dev.navi.overlay.ParticleGlass
     }
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.glassBackdrop().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 12.dp).heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -132,7 +132,8 @@ import dev.navi.overlay.ParticleGlass
     var delta by remember { mutableStateOf(Offset.Zero) }
     val palette = MaterialTheme.colorScheme
     // The same glass as the floating menu, so the editor previews what the menu shows.
-    val smoked = remember { Brush.linearGradient(Glass.control.map { Color(it) }) }
+    val base = remember { Color(Glass.BASE) }
+    val frost = remember { Brush.verticalGradient(Glass.frost.map { Color(it) }) }
     val silver = remember { Brush.linearGradient(Glass.silver.map { Color(it) }) }
     val rim = remember { Color(Glass.RIM_SOFT) }
     val trace = remember { Glass.trace.map { Color(it) } }
@@ -221,7 +222,7 @@ import dev.navi.overlay.ParticleGlass
                     }
                     .clip(CircleShape)
                     .then(if (action != null) Modifier
-                        .background(if (active) silver else smoked)
+                        .then(if (active) Modifier.background(silver) else Modifier.background(base).background(frost))
                         .border(if (destination) 2.dp else 1.dp,
                             if (active || destination) palette.primary else rim, CircleShape)
                         else Modifier)

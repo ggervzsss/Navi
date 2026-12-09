@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 class NaviApp : Application() {
     val settings by lazy { SettingsRepository(this) }
-    val shortcuts by lazy { dev.navi.actions.AppShortcuts(this) }
+    val launcher by lazy { dev.navi.actions.AppLauncher(this) }
     val buttonVisible = MutableStateFlow(false)
     val serviceConnected = MutableStateFlow(false)
 }

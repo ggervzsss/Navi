@@ -10,43 +10,51 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.net.Uri
+import android.graphics.drawable.StateListDrawable
+import androidx.core.net.toUri
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import dev.navi.R
-import dev.navi.actions.AppShortcuts
+import dev.navi.actions.AppLauncher
 import dev.navi.actions.BrightnessState
 import dev.navi.actions.DisplayBrightness
 import dev.navi.actions.Level
 import dev.navi.actions.LevelControl
 import dev.navi.actions.MediaVolume
-import dev.navi.preferences.Favorite
+import dev.navi.preferences.AppShortcut
 import dev.navi.setup.SetupActivity
 
 internal enum class ControlPage(val title: String, val icon: Int) {
     Media("Media volume", R.drawable.volume), Brightness("Brightness", R.drawable.brightness),
-    Favorites("Favorite apps", R.drawable.favorite)
+    Apps("Apps", R.drawable.apps)
 }
+
+// App icons share one row of four, like a launcher's grid.
+private const val APP_COLUMNS = 4
 
 /** A small focusable sheet. System Back and Close always dismiss the entire panel. */
 @SuppressLint("ViewConstructor")
 internal class ControlsPanel(
-    context: Context, private val shortcuts: AppShortcuts, private val favorites: () -> List<Favorite>,
+    context: Context, private val launcher: AppLauncher, private val apps: () -> List<AppShortcut>,
     private val page: ControlPage, private val close: () -> Unit, private val allControls: () -> Unit, private val resize: () -> Unit
 ) : FrameLayout(context) {
     /** Room around the sheet for its shadow. */
     val inset = context.dp(14)
     private val radius = resources.getDimension(R.dimen.panel_radius)
+    private val density = resources.displayMetrics.density
     private val pad = context.dp(16)
     private val ink = context.getColor(R.color.ink)
     private val muted = context.getColor(R.color.muted)
@@ -64,7 +72,7 @@ internal class ControlsPanel(
     }
 
     init {
-        background = GlassSheet(resources.displayMetrics.density, radius, inset.toFloat())
+        background = GlassSheet(density, radius, inset.toFloat())
         body.setPadding(pad, context.dp(8), pad, context.dp(12))
         scroll.addView(body)
         scroll.isVerticalScrollBarEnabled = false
@@ -82,7 +90,7 @@ internal class ControlsPanel(
         return true
     }
 
-    fun favoritesChanged() { if (page == ControlPage.Favorites) render() }
+    fun appsChanged() { if (page == ControlPage.Apps) render() }
 
     private fun pressed(shape: Int, corner: Float = 0f) = RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), null,
         GradientDrawable().apply { this.shape = shape; cornerRadius = corner; setColor(Color.WHITE) })
@@ -118,9 +126,9 @@ internal class ControlsPanel(
         header.addView(closeIcon, LinearLayout.LayoutParams(context.dp(48), context.dp(48)).apply { marginEnd = -context.dp(12) })
         body.addView(header)
         when (page) {
-            ControlPage.Media -> slider("Media volume level", volume) { it.value.toString() }
+            ControlPage.Media -> levelControls("Media volume", volume) { it.value.toString() }
             ControlPage.Brightness -> brightnessPage()
-            ControlPage.Favorites -> favoritesPage()
+            ControlPage.Apps -> appsPage()
         }
         if (isAttachedToWindow) {
             resize()
@@ -163,15 +171,41 @@ internal class ControlsPanel(
 
     private fun feedback(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
-    private fun slider(name: String, control: LevelControl, describe: (Level) -> String) {
+    /** A round frosted button that moves a level one step. */
+    private fun stepper(icon: Int, label: String, step: () -> Unit) = ImageButton(context).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(Glass.INK)
+        background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), GlassTile(density),
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) })
+        contentDescription = label
+        tooltipText = label
+        setOnClickListener {
+            step()
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+
+    /**
+     * The slider with a decrease and an increase button on either side. Each tap moves one step:
+     * one volume level, or a tenth of the brightness range. [after] runs after every change.
+     */
+    private fun levelControls(name: String, control: LevelControl, after: () -> Unit = {}, describe: (Level) -> String) {
         lateinit var view: LevelSlider
+        lateinit var lower: ImageButton
+        lateinit var raise: ImageButton
         val status = message("")
+        val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         fun refresh() {
             val current = control.read()
             view.level = current
+            val adjustable = current?.adjustable == true
+            lower.isEnabled = adjustable && current.value > current.min
+            raise.isEnabled = adjustable && current.value < current.max
+            lower.alpha = if (lower.isEnabled) 1f else .38f
+            raise.alpha = if (raise.isEnabled) 1f else .38f
             val note = when {
-                current == null -> "${page.title} is unavailable."
-                current.fixed || current.max <= current.min -> "This device has a fixed volume."
+                current == null -> "$name is unavailable."
+                !adjustable -> "This device has a fixed volume."
                 else -> ""
             }
             if (status.text != note) {
@@ -180,11 +214,23 @@ internal class ControlsPanel(
                 if (isAttachedToWindow) resize()
             }
         }
-        view = LevelSlider(context, false, page.icon, name, describe) { value ->
+        fun apply(value: Int) {
             control.set(value)?.let(::feedback)
+            after()
             refresh()
         }
-        body.addView(view, body.indexOfChild(status), LinearLayout.LayoutParams(-1, context.dp(56)).apply {
+        fun step(direction: Int) { control.read()?.let { apply(it.stepped(direction)) } }
+        view = LevelSlider(context, false, page.icon, "$name level", describe, ::apply)
+        lower = stepper(R.drawable.remove, "Decrease ${name.lowercase()}") { step(-1) }
+        raise = stepper(R.drawable.plus, "Increase ${name.lowercase()}") { step(1) }
+        val button = context.dp(48)
+        row.addView(lower, LinearLayout.LayoutParams(button, button))
+        row.addView(view, LinearLayout.LayoutParams(0, context.dp(56), 1f).apply {
+            marginStart = context.dp(8)
+            marginEnd = context.dp(8)
+        })
+        row.addView(raise, LinearLayout.LayoutParams(button, button))
+        body.addView(row, body.indexOfChild(status), LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = context.dp(4)
             bottomMargin = context.dp(8)
         })
@@ -193,24 +239,130 @@ internal class ControlsPanel(
         refresh()
     }
 
+    /** A frosted switch: a clear track when off, a silver track when on. */
+    private fun glassSwitch(label: String) = Switch(context).apply {
+        text = label
+        textSize = 16f
+        setTextColor(ink)
+        minHeight = context.dp(52)
+        showText = false
+        val thumbSize = context.dp(22)
+        val checked = intArrayOf(android.R.attr.state_checked)
+        fun thumb(color: Int) = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            setSize(thumbSize, thumbSize)
+            setStroke(context.dp(3), Color.TRANSPARENT)
+        }
+        thumbDrawable = StateListDrawable().apply {
+            addState(checked, thumb(Glass.INK_ON_SILVER))
+            addState(intArrayOf(), thumb(Glass.INK))
+        }
+        trackDrawable = StateListDrawable().apply {
+            addState(checked, GradientDrawable().apply {
+                cornerRadius = thumbSize.toFloat()
+                colors = Glass.silver
+                orientation = GradientDrawable.Orientation.TL_BR
+            })
+            addState(intArrayOf(), GlassTile(density, thumbSize.toFloat(), 0x29FFFFFF, 0x47FFFFFF))
+        }
+        thumbTintList = null
+        trackTintList = null
+        switchMinWidth = context.dp(48)
+    }
+
     private fun brightnessPage() {
-        when (brightness.read()) {
-            is BrightnessState.Manual -> slider("Brightness level", brightness.level) { "${it.percent}%" }
-            BrightnessState.Adaptive -> message("Adaptive brightness is on. Use Display settings to adjust it.")
-            BrightnessState.NeedsAccess -> {
-                message("Allow Navi to modify system settings to adjust brightness here.")
-                row("Allow direct control") { open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))) }
+        when (val state = brightness.read()) {
+            is BrightnessState.Direct -> {
+                val adaptive = glassSwitch("Adaptive brightness")
+                val hint = TextView(context)
+                fun sync() {
+                    val now = brightness.read()
+                    // A grant revoked or a mode the panel cannot show rebuilds the page.
+                    if (now !is BrightnessState.Direct) return render()
+                    adaptive.isChecked = now.adaptive
+                    val text = if (now.adaptive) "Android adjusts from this level as the light changes." else ""
+                    val shown = if (text.isEmpty()) View.GONE else View.VISIBLE
+                    if (hint.text != text || hint.visibility != shown) {
+                        hint.text = text
+                        hint.visibility = shown
+                        if (isAttachedToWindow) resize()
+                    }
+                }
+                levelControls("Brightness", brightness.level, ::sync) { "${it.percent}%" }
+                val level = refreshLevel
+                refreshLevel = { level?.invoke(); sync() }
+                hint.apply {
+                    textSize = 13f
+                    setTextColor(muted)
+                    setPadding(0, 0, 0, context.dp(4))
+                }
+                body.addView(hint)
+                adaptive.setOnClickListener {
+                    brightness.setAdaptive(adaptive.isChecked)?.let(::feedback)
+                    refreshLevel?.invoke()
+                }
+                body.addView(adaptive, LinearLayout.LayoutParams(-1, -2))
+                adaptive.isChecked = state.adaptive
+                sync()
+            }
+            is BrightnessState.NeedsAccess -> {
+                message("Allow Navi to modify system settings to adjust brightness and adaptive brightness here.")
+                row("Allow direct control") { open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, "package:${context.packageName}".toUri())) }
             }
             BrightnessState.Unavailable -> message("Direct brightness control is unavailable on this device.")
         }
         row("Display settings") { open(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
     }
 
-    private fun favoritesPage() {
-        val saved = favorites()
-        if (saved.isEmpty()) message("Choose the apps you want within reach.")
-        for (favorite in saved) row(favorite.label) {
-            val failure = shortcuts.launch(favorite)
+    private fun appsPage() {
+        val saved = apps()
+        if (saved.isEmpty()) message("Choose the apps you want within reach. They appear here as icons.")
+        val iconSize = context.dp(48)
+        var line: LinearLayout? = null
+        for ((index, app) in saved.withIndex()) {
+            if (index % APP_COLUMNS == 0) line = LinearLayout(context).also {
+                body.addView(it, LinearLayout.LayoutParams(-1, -2).apply { marginStart = -context.dp(6); marginEnd = -context.dp(6) })
+            }
+            line?.addView(appCell(app, iconSize), LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        // A partly filled last line keeps its icons in the grid's columns.
+        line?.let { while (it.childCount < APP_COLUMNS) it.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f)) }
+        if (saved.isNotEmpty()) body.addView(View(context), LinearLayout.LayoutParams(-1, context.dp(6)))
+        row("Choose apps") { open(Intent(context, SetupActivity::class.java).setAction(SetupActivity.CHOOSE_APPS)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+    }
+
+    /** An app's icon with its name below. Icons are drawn off the main thread and cached for the next opening. */
+    private fun appCell(app: AppShortcut, iconSize: Int) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(context.dp(2), context.dp(8), context.dp(2), context.dp(6))
+        background = pressed(GradientDrawable.RECTANGLE, context.dp(16).toFloat())
+        contentDescription = app.label
+        isClickable = true
+        isFocusable = true
+        val icon = ImageView(context).apply {
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            // A frosted placeholder holds the icon's place until it is drawn.
+            launcher.cachedIcon(app, iconSize)?.let(::setImageBitmap) ?: run { background = GlassTile(density, context.dp(14).toFloat()) }
+        }
+        addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
+        if (icon.drawable == null) launcher.loadIcon(app, iconSize) { bitmap ->
+            if (bitmap != null) { icon.background = null; icon.setImageBitmap(bitmap) } else icon.alpha = .38f
+        }
+        addView(TextView(context).apply {
+            text = app.label
+            textSize = 12f
+            setTextColor(ink)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            setPadding(0, context.dp(6), 0, 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+        setOnClickListener {
+            val failure = launcher.launch(app)
             if (failure == null) close() else {
                 render()
                 val detail = message("")
@@ -221,8 +373,6 @@ internal class ControlsPanel(
                 resize()
             }
         }
-        row("Edit favorites") { open(Intent(context, SetupActivity::class.java).setAction(SetupActivity.EDIT_FAVORITES)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
     }
 
     private fun open(intent: Intent) {

@@ -303,3 +303,41 @@ The first version of the traces created its gradients while drawing, which lint 
 Testing was done on the Infinix X670 running Android 13 with gesture navigation, over wireless debugging and without an emulator. The menu showed traces to all six enabled controls, and the Power trace brightened when the finger slid onto it. Frames from a screen recording showed the traces following the controls as the menu opened. On the Customize menu page, ticking Back added it to the board with its own trace, tap-to-move and drag both moved it, and Cancel left setup at “6 of 8 shown” with the saved settings unchanged. That build passed all 35 unit tests, and lint reported no new findings.
 
 A later edit folded the instruction text and Reset positions into the board’s footer. It was compiled at 22:47 and was not installed, and its unit-test and lint run did not finish because another project’s build had overloaded the development machine. Save, Reset positions, and the at-least-one-action guard were not exercised on the phone. The rewritten Compose setup tests were not run, because instrumentation turns Navi’s accessibility service off on the phone. Traces over a light app, three-button navigation, and larger font sizes were not checked.
+
+## Home, notifications and Quick Settings, chosen apps, steppers and glass refresh
+
+Debug build verified 2026-12-09 11:25 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> Implement the following changes in Navi:
+>
+> 1. Add a Home button or option that allows users to return directly to the Home screen.
+> 2. Rework the Favorite Apps feature. Instead of displaying a list of app names, show their corresponding application icons. Consider replacing the current Favorite Apps system with a more flexible app-selection approach: Add a Choose Apps section where users can select installed applications. Allow selected applications to appear as shortcuts in the floating menu. Let users launch their chosen applications directly from the menu.
+> 3. Improve the Volume and Brightness controls: Keep the existing sliders. Add dedicated increase (+) and decrease (-) buttons for both controls. Allow users to adjust their values through individual taps.
+> 4. Add Adaptive Brightness controls: Allow users to enable or disable adaptive brightness directly from the Brightness panel.
+> 5. Expand the floating menu with two additional options: Notifications: Opens the Android notification panel. Control Center: Opens the Android control center or Quick Settings panel.
+> 6. Improve the floating icon animation: Make the animation continuously run, even when the floating icon is idle. Ensure that the animation remains lightweight and does not negatively affect battery life or performance.
+> 7. Revamp the Glassmorphism design: Improve the overall glass appearance of the application, particularly the floating icon. Use the provided reference image as visual inspiration. Research the Infinix Hot 70's Glass/Liquid Glass aesthetic to better match the device's system-level visual style. If possible, inspect the device directly through ADB to understand its actual visual effects and adapt Navi's design accordingly.
+>
+> Testing requirements: Do not use an emulator for testing. Use the Android device currently connected through Wireless Debugging and perform proper real-device testing. Please verify all new features, existing functionality, animations, and interactions on the actual device. Also, ensure that the implementation remains clean, maintainable, and performant. Do not create a new branch for this implementation and just stick to main.
+
+No reference image was attached, so the glass work was based on the phone itself.
+
+### Implementation and verification
+
+The menu grows from eight to eleven actions. **Home**, **Notifications** and **Control center** map to Android’s Home, notification shade and Quick Settings global actions. The automatic arc now holds up to eleven controls, grouping system panels at the top, navigation in the middle and device controls below. Layouts that would push a control off a short landscape window are pulled back on screen.
+
+Favorite apps became **Apps**. `AppShortcuts` and the favorites picker were renamed `AppLauncher` and `AppPicker`. Setup’s **Choose apps** page lists every launchable app as an icon in a searchable grid. A tap adds or removes an app, and the chosen apps sit in an ordered list above the grid with up, down and remove buttons. In the floating menu, **Apps** opens a four-column panel of the chosen icons that launch on tap, with a **Choose apps** row that opens the page without the setup intro. The persisted action key and preference name are unchanged, so saved favorites, gestures and menu positions carry over. Icons load off the main thread into a small memory cache.
+
+The Volume and Brightness panels keep their sliders and add **−** and **+** buttons. Volume moves one step, brightness a tenth of its range, and a button dims at the end of the range. Brightness is now directly adjustable whenever the Modify system settings grant is present, including in adaptive mode, where Android adapts from the level that was set. An **Adaptive brightness** switch writes the brightness mode.
+
+The floating button keeps its particles drifting at rest. The drift redraws on a single delayed callback about every 160 ms, asks for a low frame rate on Android 15 and later, and reuses a cached bitmap of the still glass layers. It stops while the button is tucked or hidden, in Battery Saver, and with Reduce motion or Android animations off. A 100 ms interval cost about 15% of a little core while idle. Caching the still layers alone did not change that, and 160 ms brought it to about 8.5% of a little core at 500 MHz.
+
+The phone reports cross-window blur as disabled, so the glass is emulated. The button, fan discs, panels and setup groups share a darker translucent base, a white frost gradient, a caustic glow, a specular sheen, an inner rim and a sweep-gradient rim whose highlight sways slowly. Setup gained a soft backdrop glow and frosted group borders.
+
+Testing was done on the Infinix HOT 70 X6895 running Android 16 (XOS 16.3) with gesture navigation, over wireless debugging, with Navi Debug installed beside the release app. Home, Notifications and Control center each opened the right system surface. Volume steps moved exactly one level and stopped at 0 and 15. Brightness showed the permission explanation without the grant. With the grant, a step in adaptive mode raised the actual brightness, the switch changed the mode, and Android Settings followed. Choose apps added, reordered, removed and searched apps. The Apps panel showed the chosen icons in order, updated after a change in setup, and launched Clock. The button drew about six frames a second at rest and none when tucked or with animations off. A tap still went back one level and a double tap opened Recent apps. The fan opened from both edges and in landscape, and Back closed it while leaving the underlying page in place. Dragging, tucking, restoring and rotating worked.
+
+Phone testing found two defects. After a reorder in Choose apps, a row kept the previous app’s icon because the icon state outlived its row. It is now scoped to the app. Turning adaptive brightness off left an empty hint gap in the panel, which now collapses. Both fixes were reverified on the phone. A stray test tap through a resized panel turned off High Brightness Mode in Display settings. It was turned back on through Settings.
+
+The final build passed all 37 unit tests, and lint reported no new warnings. On the phone, SetupTest passed 4 of 4 and ControlsDeviceTest passed its menu and system-control cases. Each suite first failed on a phone-state precondition (the debug service still listed but unbound, and a leftover nested Settings page) and passed once that was cleared. The TalkBack case and Battery Saver pausing were not run on the phone. Brightness, adaptive mode, volume, animation scale, rotation and accessibility services were restored afterward. The signed release build was then installed. Navi had just been uninstalled on the phone, so it went in as a fresh install with its service off pending setup.

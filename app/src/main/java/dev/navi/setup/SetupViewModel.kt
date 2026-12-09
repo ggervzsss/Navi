@@ -9,7 +9,7 @@ import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
 import dev.navi.overlay.NavigationAccessibilityService
 import dev.navi.preferences.UserSettings
-import dev.navi.preferences.Favorite
+import dev.navi.preferences.AppShortcut
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -32,22 +32,23 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
         SetupState(settings, enabled, connected, visible)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SetupState())
 
-    private val listed = MutableStateFlow<List<Favorite>?>(null)
+    private val listed = MutableStateFlow<List<AppShortcut>?>(null)
     val launchable = listed.asStateFlow()
+    val launcher get() = app.launcher
 
     fun refreshApps() {
-        viewModelScope.launch(Dispatchers.IO) { listed.value = app.shortcuts.list() }
+        viewModelScope.launch(Dispatchers.IO) { listed.value = app.launcher.list() }
     }
 
-    fun toggle(favorite: Favorite, add: Boolean) {
+    fun toggle(shortcut: AppShortcut, add: Boolean) {
         viewModelScope.launch {
-            app.settings.editFavorites { list -> if (add) list + favorite else list.filterNot { it.id == favorite.id } }
+            app.settings.editApps { list -> if (add) list + shortcut else list.filterNot { it.id == shortcut.id } }
         }
     }
 
     fun reorder(id: String, delta: Int) {
         viewModelScope.launch {
-            app.settings.editFavorites { list ->
+            app.settings.editApps { list ->
                 val index = list.indexOfFirst { it.id == id }
                 val target = index + delta
                 if (index < 0 || target !in list.indices) list else list.toMutableList().apply { add(target, removeAt(index)) }
