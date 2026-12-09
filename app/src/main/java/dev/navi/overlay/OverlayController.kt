@@ -12,9 +12,10 @@ import android.os.Build
 import android.os.Looper
 import dev.navi.actions.allMenuActions
 import dev.navi.actions.NaviAction
-import dev.navi.actions.AppShortcuts
+import dev.navi.actions.AppLauncher
+import dev.navi.actions.systemActions
 import dev.navi.preferences.UserSettings
-import dev.navi.preferences.Favorite
+import dev.navi.preferences.AppShortcut
 import android.view.*
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -37,7 +38,7 @@ private const val REST_ALPHA = .62f
 internal class OverlayController(
     private val context: Context,
     private val wm: WindowManager,
-    private val shortcuts: AppShortcuts,
+    private val launcher: AppLauncher,
     private val navigate: (NaviAction) -> Unit,
     private val save: (Position) -> Unit,
     private val hide: () -> Unit,
@@ -51,7 +52,7 @@ internal class OverlayController(
     private var menuActions = allMenuActions
     private var fanCache: FanMenu? = null
     private var panel: ControlsPanel? = null
-    private var favorites: List<Favorite> = emptyList()
+    private var apps: List<AppShortcut> = emptyList()
     private var position = Position()
     private var downX = 0
     private var downY = 0
@@ -116,7 +117,7 @@ internal class OverlayController(
 
     fun show(settings: UserSettings) {
         val saved = settings.position
-        val savedFavorites = settings.favorites
+        val savedApps = settings.apps
         val reduceMotion = settings.reduceMotion
         menuLayout = settings.menuLayout
         fanCache?.positions = menuLayout
@@ -125,9 +126,9 @@ internal class OverlayController(
             fanCache?.setActions(menuActions)
         }
         button?.gestures = settings.gestures
-        if (favorites != savedFavorites) {
-            favorites = savedFavorites
-            panel?.favoritesChanged()
+        if (apps != savedApps) {
+            apps = savedApps
+            panel?.appsChanged()
         }
         button?.reduceMotion = reduceMotion
         if (reduceMotion) settle?.end()
@@ -273,15 +274,15 @@ internal class OverlayController(
             dismissMenu(false, animate = true) { if (button === anchor && fan == null && panel == null) navigate(action) }
             return
         }
-        // A fan folds away under an arriving panel. Recents, lock, power and capture need the screen clear at once.
-        dismissMenu(false, animate = action == NaviAction.Volume || action == NaviAction.Brightness || action == NaviAction.Favorites)
+        // A fan folds away under an arriving panel. System actions need the screen clear at once.
+        dismissMenu(false, animate = action !in systemActions)
         when (action) {
             NaviAction.OpenMenu -> openMenu()
             NaviAction.Volume -> openPanel(ControlPage.Media)
             NaviAction.Brightness -> openPanel(ControlPage.Brightness)
-            NaviAction.Favorites -> openPanel(ControlPage.Favorites)
+            NaviAction.Apps -> openPanel(ControlPage.Apps)
             NaviAction.Screenshot -> captureScreen()
-            NaviAction.Back, NaviAction.Recents, NaviAction.Lock, NaviAction.Power -> navigate(action)
+            else -> navigate(action)
         }
     }
 
@@ -301,7 +302,7 @@ internal class OverlayController(
     }
 
     private fun openPanel(page: ControlPage) {
-        val controls = ControlsPanel(context, shortcuts, { favorites }, page, { dismissMenu(true, animate = true) }, ::openMenu) {
+        val controls = ControlsPanel(context, launcher, { apps }, page, { dismissMenu(true, animate = true) }, ::openMenu) {
             panel?.let { wm.updateViewLayout(it, panelParams(it)) }
         }
         wm.addView(controls, panelParams(controls))

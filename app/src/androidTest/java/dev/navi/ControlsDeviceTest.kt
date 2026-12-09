@@ -18,7 +18,7 @@ import dev.navi.actions.*
 import dev.navi.overlay.MenuSlots
 import dev.navi.overlay.NavigationAccessibilityService
 import dev.navi.setup.SetupActivity
-import dev.navi.preferences.Favorite
+import dev.navi.preferences.AppShortcut
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -319,20 +319,20 @@ class ControlsDeviceTest {
             click("All controls")
             expectMenuActions(NaviAction.Volume)
             runBlocking { app.settings.setMenuActions(listOf(NaviAction.Back, NaviAction.Brightness)) }
-            expectMenuActions(NaviAction.Brightness, NaviAction.Back)
+            expectMenuActions(NaviAction.Back, NaviAction.Brightness)
             shell("input keyevent KEYCODE_BACK")
             waitUntil("Filtered menu should close") { node("Close") == null }
 
             runBlocking {
                 // Direct gestures still work when their actions are hidden from the menu.
                 app.settings.assign(Gesture.SingleTap, NaviAction.Volume)
-                app.settings.assign(Gesture.DoubleTap, NaviAction.Favorites)
+                app.settings.assign(Gesture.DoubleTap, NaviAction.Apps)
                 app.settings.assign(Gesture.Hold, NaviAction.Power)
             }
             displaySettings()
             waitUntil("Accessibility labels should reflect the new actions") {
                 node("Navi button")?.actionList?.map { it.label?.toString() }?.containsAll(
-                    listOf("Media volume", "Favorite apps", "Power")) == true
+                    listOf("Media volume", "Apps", "Power")) == true
             }
             shell("input tap $center")
             see("Media volume level")
@@ -352,7 +352,7 @@ class ControlsDeviceTest {
                     SystemClock.sleep(20)
                 }
             }
-            see("Edit favorites")
+            see("Choose apps")
             click("Close")
             shell("input swipe $center $center 900")
             waitUntil("Power should open Android’s power menu") {
@@ -431,35 +431,40 @@ class ControlsDeviceTest {
             see("Floating button")
 
             // With the optional launcher fixture installed this also tests actual package removal.
-            val fixture = app.shortcuts.list().firstOrNull { it.packageName == "dev.navi.testshortcut" }
-            val unavailable = fixture ?: Favorite("dev.navi.missing", "dev.navi.missing.Main", "Removed app")
-            runBlocking { app.settings.editFavorites { listOf(unavailable) } }
+            val fixture = app.launcher.list().firstOrNull { it.packageName == "dev.navi.testshortcut" }
+            val unavailable = fixture ?: AppShortcut("dev.navi.missing", "dev.navi.missing.Main", "Removed app")
+            runBlocking { app.settings.editApps { listOf(unavailable) } }
             if (fixture != null) assertEquals("Success", shell("pm uninstall --user 0 dev.navi.testshortcut"))
             menu()
-            click("Favorite apps")
+            click("Apps")
             click(unavailable.label)
-            see("${unavailable.label} is no longer available. Edit favorites to remove or replace it.")
-            click("Edit favorites")
+            see("${unavailable.label} is no longer available. Choose apps to remove or replace it.")
+            click("Choose apps")
             see("Unavailable")
             click("Remove ${unavailable.label}")
-            waitUntil("Missing favorite persisted") { runBlocking { app.settings.settings.first().favorites.isEmpty() } }
+            waitUntil("Missing app persisted") { runBlocking { app.settings.settings.first().apps.isEmpty() } }
 
             val display = DisplayBrightness(app)
             shell("settings put system screen_brightness_mode 0")
             shell("appops set ${app.packageName} WRITE_SETTINGS deny")
             val beforeDeniedChange = shell("settings get system screen_brightness")
-            assertEquals(BrightnessState.NeedsAccess, display.read())
+            assertEquals(BrightnessState.NeedsAccess(adaptive = false), display.read())
             assertNotNull(display.change(25))
             assertEquals(beforeDeniedChange, shell("settings get system screen_brightness"))
             shell("appops set ${app.packageName} WRITE_SETTINGS allow")
-            val current = (display.read() as BrightnessState.Manual).level.value
+            val current = (display.read() as BrightnessState.Direct).level.value
             val delta = if (current >= 230) -25 else 25
             assertNull(display.change(delta))
             assertEquals((current + delta).coerceIn(1, 255), shell("settings get system screen_brightness").toInt())
-            shell("settings put system screen_brightness_mode 1")
-            assertEquals(BrightnessState.Adaptive, display.read())
-            assertNotNull(display.change(25))
+            // The panel's switch turns adaptive brightness on and off. Levels stay adjustable in adaptive mode.
+            assertNull(display.setAdaptive(true))
             assertEquals("1", shell("settings get system screen_brightness_mode"))
+            assertEquals(true, (display.read() as BrightnessState.Direct).adaptive)
+            assertNull(display.setAdaptive(false))
+            assertEquals("0", shell("settings get system screen_brightness_mode"))
+            shell("appops set ${app.packageName} WRITE_SETTINGS deny")
+            assertNotNull(display.setAdaptive(true))
+            assertEquals("0", shell("settings get system screen_brightness_mode"))
 
             val floating = node("Navi button")!!
             assertTrue(floating.performAction(floating.actionList.single { it.label == "Hide button" }.id))
@@ -473,7 +478,7 @@ class ControlsDeviceTest {
             shell("settings put system screen_brightness $oldValue")
             shell("settings put system screen_brightness_mode $oldMode")
             shell("appops set ${app.packageName} WRITE_SETTINGS $oldPermission")
-            runBlocking { app.settings.setMenuActions(initial.menuActions); app.settings.editFavorites { initial.favorites }; app.settings.move(initial.position); app.settings.show(initial.showButton) }
+            runBlocking { app.settings.setMenuActions(initial.menuActions); app.settings.editApps { initial.apps }; app.settings.move(initial.position); app.settings.show(initial.showButton) }
             setServices(savedServices)
         }
     }

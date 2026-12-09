@@ -18,9 +18,13 @@ internal object MenuSlots {
         Spot(3, 50, -75, "Near upper"), Spot(7, 92, 0, "Near middle"), Spot(9, 50, 75, "Near lower")
     )
     val slots = spots.map { it.id }
+    // Each list runs from top to bottom and mirrors about the button. Past nine controls the fan adds
+    // the nearer spots, above and below the button, before the one level with it.
     private val byCount = listOf(emptyList(), listOf(7), listOf(3, 9), listOf(4, 8, 10),
         listOf(1, 5, 11, 13), listOf(1, 5, 8, 11, 13), listOf(0, 4, 5, 11, 10, 12),
-        listOf(0, 1, 4, 8, 10, 13, 12), listOf(0, 1, 4, 5, 11, 10, 13, 12))
+        listOf(0, 1, 4, 8, 10, 13, 12), listOf(0, 1, 4, 5, 11, 10, 13, 12),
+        listOf(0, 1, 4, 5, 8, 11, 10, 13, 12), listOf(0, 1, 4, 3, 5, 11, 9, 10, 13, 12),
+        listOf(0, 1, 4, 3, 5, 8, 11, 9, 10, 13, 12))
     val defaults = allMenuActions.zip(byCount.last()).toMap()
 
     fun layout(actions: List<NaviAction>, saved: Map<NaviAction, Int>) =
@@ -83,8 +87,11 @@ internal fun fitMenuSlots(slots: List<Int>, hub: MenuPoint, right: Boolean, widt
             if (fits(p) && apart(p, hub)) add(p)
         }
     }
+    // A spot past the screen's edge is sought at the nearest point on screen, which keeps a crowded fan compact.
+    fun onScreen(p: MenuPoint) = MenuPoint(p.x.coerceIn(radius, maxOf(radius, width - radius)),
+        p.y.coerceIn(radius, maxOf(radius, height - radius)))
     fun nearest(points: Collection<MenuPoint>, preferred: MenuPoint) = points.filter(::available)
-        .minWithOrNull(compareBy<MenuPoint> { it.distanceSquared(preferred) }.thenBy { it.distanceSquared(hub) })
+        .minWithOrNull(compareBy<MenuPoint> { it.distanceSquared(onScreen(preferred)) }.thenBy { it.distanceSquared(hub) })
     for (slot in slots) if (slot !in placed) {
         val preferred = arc.getValue(slot)
         val target = nearest(arc.values, preferred) ?: nearest(grid, preferred) ?: break

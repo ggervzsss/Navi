@@ -42,7 +42,7 @@ internal class LevelSlider(
             if (field == value) return
             val stepped = field != null && value != null && field?.value != value.value
             field = value
-            isEnabled = value != null && !value.fixed && value.max > value.min
+            isEnabled = value?.adjustable == true
             if (value != null) {
                 if (Build.VERSION.SDK_INT >= 30) stateDescription = describe(value)
                 if (stepped) sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SELECTED)
@@ -115,9 +115,7 @@ internal class LevelSlider(
     private fun step(delta: Int): Boolean {
         val current = level ?: return false
         if (!isEnabled) return false
-        // Brightness has 255 levels. A key press or TalkBack swipe moves a tenth of the range.
-        val unit = maxOf(1, (current.max - current.min) / 10).takeIf { current.max - current.min > 30 } ?: 1
-        val next = (current.value + delta * unit).coerceIn(current.min, current.max)
+        val next = current.stepped(delta)
         if (next != current.value) change(next)
         return true
     }

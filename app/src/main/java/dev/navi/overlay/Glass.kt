@@ -5,34 +5,46 @@ import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import kotlin.math.min
 
 /**
- * The overlay's one material. Navi cannot see or blur the app underneath, so its glass is smoked:
- * a translucent graphite tint, a lit rim and a soft shadow. Controls carry only an icon and stay
- * translucent. Sheets carry text over unknown content, so they are opaque and keep only the rim and shadow.
+ * The overlay's one material, modeled on the frosted tiles of XOS 16's control center. Navi cannot blur
+ * the app underneath, and cross-window blur is off on many phones, so the frost is built from layers:
+ * a dark base that keeps white marks legible over light apps, a white frost that is brighter at the top,
+ * a soft specular sheen, and a rim lit from the upper left with light bouncing back at the lower right.
+ * A selected control turns solid silver, like an active tile. Sheets carry text over unknown content,
+ * so they stay nearly opaque and keep the frost, rim and shadow.
  */
 internal object Glass {
-    const val SCRIM = 0x73050608
-    const val SHADOW = 0x70000000
-    val control = intArrayOf(0xC84C4D54.toInt(), 0xC8232428.toInt(), 0xC8131417.toInt())
-    val sheet = intArrayOf(0xFF3A3B40.toInt(), 0xFF222327.toInt(), 0xFF191A1D.toInt())
-    val silver = intArrayOf(0xFFFAFAFC.toInt(), 0xFFD1D2D8.toInt())
-    val rim = intArrayOf(0xFFD7D8DC.toInt(), 0xFF626368.toInt(), 0xFF343539.toInt(), 0xFF88898D.toInt())
-    const val RIM_SOFT = 0x8A8F9098.toInt()
-    const val INK = 0xFFE1E2E6.toInt()
+    const val SCRIM = 0x8C050608.toInt()
+    const val SHADOW = 0x6B000000
+    const val BASE = 0x9E15171B.toInt()
+    /** White frost over the base, top to bottom. The last stop is light bounced up from below. */
+    val frost = intArrayOf(0x47FFFFFF, 0x12FFFFFF, 0x1CFFFFFF)
+    val frostStops = floatArrayOf(0f, .62f, 1f)
+    val sheet = intArrayOf(0xF4313338.toInt(), 0xF81D1E22.toInt(), 0xFA151619.toInt())
+    val silver = intArrayOf(0xFFFFFFFF.toInt(), 0xFFDCDDE2.toInt())
+    /** Lit upper left, quiet sides, bounced light lower right. */
+    val rim = intArrayOf(0xF2FFFFFF.toInt(), 0x38FFFFFF, 0x24FFFFFF, 0x8CFFFFFF.toInt())
+    const val RIM_SOFT = 0x52FFFFFF
+    const val SHEEN = 0x3DFFFFFF
+    const val INK = 0xFFF4F5F7.toInt()
     const val INK_ON_SILVER = 0xFF141518.toInt()
     const val DASH = 0xF3F4F7
-    const val TRACK = 0x66090A0C
+    /** A slider's empty track and the tiles inside a sheet: clear frost with a faint rim. */
+    const val TRACK = 0x24FFFFFF
+    const val TILE = 0x17FFFFFF
+    const val TILE_RIM = 0x2EFFFFFF
     /** A trace from the button to a control: lit where it leaves the button, fading as it arrives. */
-    val trace = intArrayOf(0x8CE1E2E6.toInt(), 0x38E1E2E6)
+    val trace = intArrayOf(0x99F4F5F7.toInt(), 0x33F4F5F7)
     /** A soft dark line under each trace keeps it visible over a light app. */
     const val TRACE_SHADE = 0x52050608
 }
 
-/** A round control. [active] crossfades the smoked fill to silver. */
+/** A round frosted control. [active] crossfades it to solid silver. */
 internal class GlassDisc(private val density: Float) : Drawable() {
     var active = 0f
         set(value) {
@@ -41,36 +53,49 @@ internal class GlassDisc(private val density: Float) : Drawable() {
             invalidateSelf()
         }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var smoked: Shader? = null
+    private var frost: Shader? = null
+    private var sheen: Shader? = null
+    private var rim: Shader? = null
     private var silver: Shader? = null
 
     override fun onBoundsChange(bounds: android.graphics.Rect) {
         val l = bounds.left.toFloat()
         val t = bounds.top.toFloat()
-        smoked = LinearGradient(l, t, bounds.right.toFloat(), bounds.bottom.toFloat(), Glass.control, null, Shader.TileMode.CLAMP)
-        silver = LinearGradient(l, t, bounds.right.toFloat(), bounds.bottom.toFloat(), Glass.silver, null, Shader.TileMode.CLAMP)
+        val r = bounds.right.toFloat()
+        val b = bounds.bottom.toFloat()
+        frost = LinearGradient(l, t, l, b, Glass.frost, Glass.frostStops, Shader.TileMode.CLAMP)
+        sheen = RadialGradient(bounds.exactCenterX() - bounds.width() * .12f, t + bounds.height() * .22f,
+            bounds.width() * .42f, Glass.SHEEN, 0, Shader.TileMode.CLAMP)
+        rim = LinearGradient(l, t, r, b, Glass.rim, null, Shader.TileMode.CLAMP)
+        silver = LinearGradient(l, t, r, b, Glass.silver, null, Shader.TileMode.CLAMP)
     }
 
     override fun draw(canvas: Canvas) {
         val cx = bounds.exactCenterX()
         val cy = bounds.exactCenterY()
-        val radius = min(bounds.width(), bounds.height()) / 2f - .5f * density
+        val radius = min(bounds.width(), bounds.height()) / 2f - .75f * density
         paint.style = Paint.Style.FILL
-        paint.alpha = 255
-        paint.shader = smoked
-        paint.setShadowLayer(7f * density, 0f, 3f * density, Glass.SHADOW)
+        paint.shader = null
+        paint.color = Glass.BASE
+        paint.setShadowLayer(8f * density, 0f, 3f * density, Glass.SHADOW)
         canvas.drawCircle(cx, cy, radius, paint)
         paint.clearShadowLayer()
+        paint.color = -1
+        paint.shader = frost
+        canvas.drawCircle(cx, cy, radius, paint)
+        paint.shader = sheen
+        canvas.drawCircle(cx, cy, radius, paint)
         if (active > 0f) {
             paint.shader = silver
             paint.alpha = (255 * active).toInt()
             canvas.drawCircle(cx, cy, radius, paint)
+            paint.alpha = 255
         }
-        paint.shader = null
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = density
-        paint.color = blend(Glass.RIM_SOFT, -1, active)
+        paint.strokeWidth = 1.2f * density
+        paint.shader = rim
         canvas.drawCircle(cx, cy, radius, paint)
+        paint.shader = null
     }
 
     override fun setAlpha(alpha: Int) = Unit
@@ -82,10 +107,18 @@ internal class GlassDisc(private val density: Float) : Drawable() {
 internal class GlassSheet(private val density: Float, private val radius: Float, private val inset: Float = 0f) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var fill: Shader? = null
+    private var frost: Shader? = null
+    private var rim: Shader? = null
 
     override fun onBoundsChange(bounds: android.graphics.Rect) {
-        fill = LinearGradient(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(),
-            Glass.sheet, null, Shader.TileMode.CLAMP)
+        val l = bounds.left + inset
+        val t = bounds.top + inset
+        val r = bounds.right - inset
+        val b = bounds.bottom - inset
+        fill = LinearGradient(l, t, r, b, Glass.sheet, null, Shader.TileMode.CLAMP)
+        // The frost is strongest along the top edge, where light enters the glass.
+        frost = LinearGradient(l, t, l, t + minOf(b - t, 96f * density), 0x1FFFFFFF, 0, Shader.TileMode.CLAMP)
+        rim = LinearGradient(l, t, r, b, Glass.rim, null, Shader.TileMode.CLAMP)
     }
 
     override fun draw(canvas: Canvas) {
@@ -94,16 +127,43 @@ internal class GlassSheet(private val density: Float, private val radius: Float,
         val r = bounds.right - inset
         val b = bounds.bottom - inset
         paint.style = Paint.Style.FILL
+        paint.color = -1
         paint.shader = fill
         paint.setShadowLayer(if (inset > 0f) inset * .75f else 6f * density, 0f, 3f * density, Glass.SHADOW)
         canvas.drawRoundRect(l, t, r, b, radius, radius, paint)
         paint.clearShadowLayer()
-        paint.shader = null
+        paint.shader = frost
+        canvas.drawRoundRect(l, t, r, b, radius, radius, paint)
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = density
-        paint.color = Glass.RIM_SOFT
+        paint.shader = rim
+        paint.alpha = 150
         val half = density / 2
         canvas.drawRoundRect(l + half, t + half, r - half, b - half, radius - half, radius - half, paint)
+        paint.alpha = 255
+        paint.shader = null
+    }
+
+    override fun setAlpha(alpha: Int) = Unit
+    override fun setColorFilter(filter: ColorFilter?) = Unit
+    @Deprecated("Deprecated in Java") override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** A clear frosted tile inside a sheet: steppers, app cells and the switch track. */
+internal class GlassTile(private val density: Float, private val radius: Float = -1f, private val fill: Int = Glass.TILE,
+    private val stroke: Int = Glass.TILE_RIM) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun draw(canvas: Canvas) {
+        val corner = if (radius < 0f) min(bounds.width(), bounds.height()) / 2f else radius
+        val half = density / 2
+        paint.style = Paint.Style.FILL
+        paint.color = fill
+        canvas.drawRoundRect(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half, corner, corner, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = density
+        paint.color = stroke
+        canvas.drawRoundRect(bounds.left + half, bounds.top + half, bounds.right - half, bounds.bottom - half, corner, corner, paint)
     }
 
     override fun setAlpha(alpha: Int) = Unit

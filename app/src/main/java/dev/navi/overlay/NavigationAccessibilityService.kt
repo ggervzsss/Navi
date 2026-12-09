@@ -112,7 +112,7 @@ class NavigationAccessibilityService : AccessibilityService() {
         } else this
         val context = ContextThemeWrapper(windowContext, R.style.NaviTheme)
         return OverlayController(
-            context, windowContext.getSystemService(WindowManager::class.java), app.shortcuts,
+            context, windowContext.getSystemService(WindowManager::class.java), app.launcher,
             { command ->
                 if (unlocked() && !dispatcher.run(command)) {
                     val label = command.label

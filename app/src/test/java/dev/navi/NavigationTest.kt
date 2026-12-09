@@ -65,11 +65,36 @@ class NavigationTest {
         settings[Keys.fraction] = Float.NaN
         assertEquals(.68f, settings.toSettings().position.fraction, 0f)
     }
-    @Test fun favoritesRoundTripInOrderWithUnusualLabelsAndMissingRecords() {
-        val apps = listOf(Favorite("com.example", "com.example.A", "Test | ✦\nA"), Favorite("com.example", "com.example.B", "B"))
-        val encoded = encodeFavorites(apps)
-        assertEquals(apps, decodeFavorites("bad record\n$encoded\n$encoded"))
-        assertEquals(apps.reversed(), decodeFavorites(encodeFavorites(apps.reversed())))
+    @Test fun chosenAppsRoundTripInOrderWithUnusualLabelsAndMissingRecords() {
+        val apps = listOf(AppShortcut("com.example", "com.example.A", "Test | ✦\nA"), AppShortcut("com.example", "com.example.B", "B"))
+        val encoded = encodeApps(apps)
+        assertEquals(apps, decodeApps("bad record\n$encoded\n$encoded"))
+        assertEquals(apps.reversed(), decodeApps(encodeApps(apps.reversed())))
+    }
+
+    @Test fun favoritesSavedBeforeTheAppsControlCarryOver() {
+        val favorite = AppShortcut("com.example", "com.example.Main", "Example")
+        val prefs = mutablePreferencesOf(stringPreferencesKey("ordered_favorites") to encodeApps(listOf(favorite)),
+            Keys.gestures.getValue(Gesture.DoubleTap) to "favorites", intPreferencesKey("menu_slot_favorites") to 3)
+        val settings = prefs.toSettings()
+        assertEquals(listOf(favorite), settings.apps)
+        assertEquals(NaviAction.Apps, settings.gestures[Gesture.DoubleTap])
+        assertEquals(3, settings.menuLayout[NaviAction.Apps])
+    }
+
+    @Test fun stepsMoveOneVolumeLevelOrATenthOfBrightness() {
+        val volume = Level(7, 0, 15)
+        assertEquals(8, volume.stepped(1))
+        assertEquals(6, volume.stepped(-1))
+        assertEquals(15, Level(15, 0, 15).stepped(1))
+        assertEquals(0, Level(0, 0, 15).stepped(-1))
+        val brightness = Level(6, 1, 255)
+        assertEquals(31, brightness.stepped(1))
+        assertEquals(1, brightness.stepped(-1))
+        assertEquals(255, Level(250, 1, 255).stepped(1))
+        assertFalse(Level(5, 5, 5).adjustable)
+        assertFalse(Level(5, 0, 15, fixed = true).adjustable)
+        assertTrue(volume.adjustable)
     }
 
     @Test fun unknownOrMissingGestureAssignmentsKeepTheirOwnDefaults() {
@@ -83,23 +108,24 @@ class NavigationTest {
 
     @Test fun menuSelectionUsesSupportedActionsInFanOrder() {
         val prefs = mutablePreferencesOf(Keys.menuActions to setOf("back", "volume", "open_menu", "unknown"))
-        assertEquals(listOf(NaviAction.Volume, NaviAction.Back), prefs.toSettings().menuActions)
+        assertEquals(listOf(NaviAction.Back, NaviAction.Volume), prefs.toSettings().menuActions)
         prefs[Keys.menuActions] = setOf("retired")
         assertEquals(allMenuActions, prefs.toSettings().menuActions)
         assertEquals(allMenuActions, emptyPreferences().toSettings().menuActions)
     }
 
     @Test fun menuSlotsRepairPartialLayoutsAndSwapWithoutLosingHiddenActions() {
-        val prefs = mutablePreferencesOf(Keys.slots.getValue(NaviAction.Volume) to 7,
-            Keys.slots.getValue(NaviAction.Back) to 7, Keys.slots.getValue(NaviAction.Power) to 99)
+        // Two actions claim one spot. The one earlier in action order keeps it.
+        val prefs = mutablePreferencesOf(Keys.slots.getValue(NaviAction.Back) to 7,
+            Keys.slots.getValue(NaviAction.Volume) to 7, Keys.slots.getValue(NaviAction.Power) to 99)
         val layout = prefs.toSettings().menuLayout
-        assertEquals(7, layout[NaviAction.Volume])
+        assertEquals(7, layout[NaviAction.Back])
         assertEquals(allMenuActions.size, layout.values.toSet().size)
         assertTrue(layout.values.all { it in MenuSlots.slots })
-        val previous = layout.getValue(NaviAction.Back)
-        val swapped = MenuSlots.move(layout, NaviAction.Back, 7)
-        assertEquals(previous, swapped[NaviAction.Volume])
-        assertEquals(7, swapped[NaviAction.Back])
+        val previous = layout.getValue(NaviAction.Volume)
+        val swapped = MenuSlots.move(layout, NaviAction.Volume, 7)
+        assertEquals(previous, swapped[NaviAction.Back])
+        assertEquals(7, swapped[NaviAction.Volume])
         assertTrue(emptyPreferences().toSettings().menuLayout.isEmpty())
     }
 
@@ -109,12 +135,15 @@ class NavigationTest {
             for (y in listOf(28, h / 2, h - 28)) {
                 val left = fitMenuSlots(slots, MenuPoint(28, y), false, w, h, 26, 60)
                 val right = fitMenuSlots(slots, MenuPoint(w - 28, y), true, w, h, 26, 60)
-                assertEquals(slots.toSet(), left.keys)
-                assertEquals(slots.size, left.values.toSet().size)
+                val where = "${w}x$h at y=$y"
+                assertEquals(where, slots.toSet(), left.keys)
+                assertEquals(where, slots.size, left.values.toSet().size)
                 for ((slot, p) in left) {
-                    assertEquals(MenuPoint(w - p.x, p.y), right[slot])
-                    assertTrue(p.x in 26..w - 26 && p.y in 26..h - 26)
-                    assertTrue(p.distanceSquared(MenuPoint(28, y)) in 52L * 52..310L * 310)
+                    assertEquals(where, MenuPoint(w - p.x, p.y), right[slot])
+                    assertTrue("$where: $slot at $p is off screen", p.x in 26..w - 26 && p.y in 26..h - 26)
+                    // Eleven controls in a window only 184 dp tall fill a third row of the grid, a little past 310 dp.
+                    val reach = if (h < 200) 330L else 310L
+                    assertTrue("$where: $slot at $p is out of reach", p.distanceSquared(MenuPoint(28, y)) in 52L * 52..reach * reach)
                     val spot = MenuSlots.spots.first { it.id == slot }
                     val preferred = MenuPoint(28 + spot.inward, y + spot.down)
                     if (preferred.y in 26..h - 26) assertEquals(preferred, p)
@@ -170,9 +199,13 @@ class NavigationTest {
     @Test fun powerAndScreenActionsUseSystemControls() {
         val ids = mutableListOf<Int>()
         val dispatcher = NavigationDispatcher({ true }, ids::add)
-        listOf(NaviAction.Power, NaviAction.Lock, NaviAction.Screenshot)
-            .forEach { assertTrue(dispatcher.run(it)) }
-        assertEquals(listOf(6, 8, 9), ids)
+        listOf(NaviAction.Power, NaviAction.Lock, NaviAction.Screenshot, NaviAction.Home, NaviAction.Notifications,
+            NaviAction.ControlCenter).forEach { assertTrue(dispatcher.run(it)) }
+        assertEquals(listOf(6, 8, 9, 2, 4, 5), ids)
+        // Panels and the menu are Navi's own. Android has no global action for them.
+        for (action in listOf(NaviAction.Volume, NaviAction.Brightness, NaviAction.Apps, NaviAction.OpenMenu))
+            assertFalse(dispatcher.run(action))
+        assertEquals(6, ids.size)
         assertFalse(NavigationDispatcher({ throw SecurityException() }, ids::add).run(NaviAction.Lock))
     }
 
