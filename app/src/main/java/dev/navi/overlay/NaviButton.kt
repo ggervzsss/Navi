@@ -17,6 +17,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.MotionEvent
+import android.view.View
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
@@ -71,6 +72,15 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
             invalidate()
         }
     val motionAllowed get() = !reduceMotion && ValueAnimator.areAnimatorsEnabled()
+    // While the fan is open, the button keeps input and the animation clock. Its artwork moves
+    // above the same dimmed backdrop as the options, instead of exposing a bright hole in it.
+    internal var menuFace: View? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+    private var glint = 0f
+    private var pulse = 0f
     private var tucked = false
     internal var edgeAttachment = 0f
         set(value) {
@@ -185,21 +195,25 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         val active = motionAllowed
         val energy = if (active) ((awakeUntil - now).toFloat() / AWAKE_MS).coerceIn(0f, 1f) else 0f
         val drifting = active && !powerSaving && amount < 1f && isShown && windowVisibility == VISIBLE
-        val pulse = if (active) (1f - (now - pulseStart) / 300f).coerceIn(0f, 1f) else 0f
+        pulse = if (active) (1f - (now - pulseStart) / 300f).coerceIn(0f, 1f) else 0f
         val rate = (if (drifting) AMBIENT else 0f) + SWIRL * energy * energy
         // A long gap, such as time spent hidden, resumes the field where it stopped.
         if (rate > 0f && lastFrame != 0L) phase += minOf(now - lastFrame, 150L) / 1000f * rate
         lastFrame = if (rate > 0f) now else 0L
-        val glint = if (drifting) GLINT_SWAY * kotlin.math.sin(now % GLINT_PERIOD_MS.toLong() / GLINT_PERIOD_MS * 2f * Math.PI.toFloat())
+        glint = if (drifting) GLINT_SWAY * kotlin.math.sin(now % GLINT_PERIOD_MS.toLong() / GLINT_PERIOD_MS * 2f * Math.PI.toFloat())
             else 0f
         val fast = (energy > 0f || pulse > 0f) && isShown && windowVisibility == VISIBLE && amount < 1f
-        // While the shape is still, its glass is a cached bitmap. Dragging and tucking reshape it every frame.
-        val still = morph?.isRunning != true && (edgeAttachment == 0f || kotlin.math.abs(edgeAttachment) == 1f)
-        art.draw(canvas, width, height, amount, edgeAttachment, phase, pulse, isFocused && !isInTouchMode, glint, reuse = still)
+        menuFace?.invalidate() ?: drawFace(canvas)
         removeCallbacks(ambientFrame)
         if (Build.VERSION.SDK_INT >= 35) requestedFrameRate =
             if (fast) REQUESTED_FRAME_RATE_CATEGORY_DEFAULT else REQUESTED_FRAME_RATE_CATEGORY_LOW
         if (fast) postInvalidateOnAnimation() else if (drifting) postDelayed(ambientFrame, AMBIENT_FRAME_MS)
+    }
+
+    internal fun drawFace(canvas: Canvas) {
+        // While the shape is still, its glass is a cached bitmap. Dragging and tucking reshape it every frame.
+        val still = morph?.isRunning != true && (edgeAttachment == 0f || kotlin.math.abs(edgeAttachment) == 1f)
+        art.draw(canvas, width, height, amount, edgeAttachment, phase, pulse, isFocused && !isInTouchMode, glint, reuse = still)
     }
 
     private fun track(event: MotionEvent) {

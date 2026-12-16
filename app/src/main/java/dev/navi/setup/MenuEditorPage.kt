@@ -2,7 +2,6 @@ package dev.navi.setup
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -17,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.navi.actions.NaviAction
 import dev.navi.actions.allMenuActions
-import dev.navi.overlay.Glass
 import dev.navi.overlay.MenuSlots
 import dev.navi.overlay.ParticleGlass
 
@@ -132,11 +131,8 @@ import dev.navi.overlay.ParticleGlass
     var delta by remember { mutableStateOf(Offset.Zero) }
     val palette = MaterialTheme.colorScheme
     // The same glass as the floating menu, so the editor previews what the menu shows.
-    val base = remember { Color(Glass.BASE) }
-    val frost = remember { Brush.verticalGradient(Glass.frost.map { Color(it) }) }
-    val silver = remember { Brush.linearGradient(Glass.silver.map { Color(it) }) }
-    val rim = remember { Color(Glass.RIM_SOFT) }
-    val trace = remember { Glass.trace.map { Color(it) } }
+    val disc = remember { ParticleGlass() }
+    val trace = remember(palette) { listOf(palette.onSurface.copy(alpha = .54f), palette.onSurface.copy(alpha = .18f)) }
     val origins = remember(right, density) {
         MenuSlots.spots.associate { spot ->
             val x = if (right) inwardReach - spot.inward else spot.inward
@@ -222,9 +218,9 @@ import dev.navi.overlay.ParticleGlass
                     }
                     .clip(CircleShape)
                     .then(if (action != null) Modifier
-                        .then(if (active) Modifier.background(silver) else Modifier.background(base).background(frost))
-                        .border(if (destination) 2.dp else 1.dp,
-                            if (active || destination) palette.primary else rim, CircleShape)
+                        .drawBehind { disc.drawDisc(drawContext.canvas.nativeCanvas, size.minDimension,
+                            if (active) 1f else 0f) }
+                        .then(if (active || destination) Modifier.border(2.dp, palette.primary, CircleShape) else Modifier)
                         else Modifier)
                     .semantics {
                         contentDescription = label
@@ -234,7 +230,7 @@ import dev.navi.overlay.ParticleGlass
                         if (selected != null) move(selected, slot) else select(action)
                     }, contentAlignment = Alignment.Center) {
                     if (action != null) Icon(painterResource(action.icon), null, Modifier.size(24.dp),
-                        tint = if (active) palette.onPrimary else palette.primary)
+                        tint = if (active) Color(0xFF222222) else palette.onSurface)
                     else Box(Modifier.size(if (destination) 30.dp else 18.dp)
                         .border(if (destination) 2.dp else 1.dp,
                             if (destination || selected != null) palette.primary else palette.outline, CircleShape))

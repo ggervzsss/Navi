@@ -7,6 +7,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.content.Intent
 import android.os.Bundle
+import android.content.Context
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -22,6 +23,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.navi.NaviApp
+import dev.navi.chooseTheme
+import dev.navi.withAppTheme
 import dev.navi.NaviTileService
 import dev.navi.R
 import kotlinx.coroutines.launch
@@ -45,10 +48,11 @@ class SetupActivity : ComponentActivity() {
         if (intent.action == FROM_TILE) tileRequest++
     }
 
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.withAppTheme())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        enableEdgeToEdge()
         setContent {
             val state = model.state.collectAsStateWithLifecycle().value
             var picker by rememberSaveable { mutableStateOf(intent.action == CHOOSE_APPS) }
@@ -74,7 +78,8 @@ class SetupActivity : ComponentActivity() {
                             if (!state.enabled) openSettings()
                         }
                     }, onSettings = ::openSettings, onAddTile = ::addTile, onRetry = model::retry,
-                        onChooseApps = { picker = true }, onClose = ::finishAndRemoveTask, onLogoPlaced = { logo = it },
+                        onChooseApps = { picker = true }, onClose = ::finishAndRemoveTask, onTheme = ::chooseTheme,
+                        onLogoPlaced = { logo = it },
                         // The intro lens lands here and becomes the logo.
                         showLogo = !intro || state.settings?.reduceMotion == true)
                 }

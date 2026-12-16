@@ -5,6 +5,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.navi.setup.SetupActivity
 import dev.navi.actions.*
+import dev.navi.overlay.ControlPage
+import dev.navi.overlay.ControlsPanel
+import dev.navi.overlay.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import kotlinx.coroutines.flow.first
@@ -126,6 +129,17 @@ class SetupTest {
         } finally {
             runBlocking { repo.setMenu(original.menuActions, original.menuLayout) }
         }
+    }
+
+    @Test fun appsPanelLoadsAnUncachedShortcutOnFirstRender() {
+        val launcher = AppLauncher(rule.activity)
+        val item = launcher.list().first()
+        val size = rule.activity.dp(48)
+        val panel = rule.runOnIdle {
+            ControlsPanel(rule.activity, launcher, { listOf(item) }, ControlPage.Apps, {}, {}, {})
+        }
+        rule.waitUntil(10_000) { launcher.cachedIcon(item, size) != null }
+        rule.runOnIdle { panel.appsChanged() }
     }
 
     @Test fun pickerReleasesCachedIconsAndCanLoadThemAgain() {

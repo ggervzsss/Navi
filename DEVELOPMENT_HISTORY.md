@@ -377,3 +377,38 @@ On XOS, the button sometimes reappeared while Back was still unavailable. Navi n
 On the Infinix HOT 70 X6895 running Android 16 with gesture navigation, all eight controlled interruptions of Navi Debug recovered with one tile tap over Display settings. Four trials ran with Debug as the only enabled service and four alongside the release service. Each preserved the enabled services and returned to the same page. Back dismissed the menu in place, then tapping the button navigated back one level. The manual fallback and intentionally disabled state also passed. Long-term recovery under real memory pressure remains unverified.
 
 Both builds passed, along with 51 unit tests, five setup tests and one device controls test. Lint reported zero errors and 11 existing warnings. The temporary apps and tile were removed and the original accessibility settings and tile layout restored. The installed release matched the signed APK by SHA-256. After the ADB grant, setup showed **One-tap recovery**. Pause, resume, menu dismissal and Back passed on the release, which was left active.
+
+## Liquid Glass controls, light and dark themes, and Apps panel stability
+
+Signed release verified 2026-12-16 13:37 Asia/Manila (UTC+08:00).
+
+### Development prompts
+
+> Let us improve Navi's UI by removing the deep black color currently used on the floating icon and shifting toward a Liquid Glass design. I would also like to reduce its opacity further, making it less visually distracting while keeping it sufficiently visible and accessible whenever I need to interact with it.
+
+> That said, I really like the opacity currently applied to the handle that holds the floating icon. I would prefer to keep that opacity.
+>
+> However, there are a few things I would like to address:
+>
+> 1. **Floating Icon Border:** I don't like the current border around the main floating icon or its handle. Please explore a cleaner approach that better aligns with the Liquid Glass aesthetic.
+> 2. **Floating Options Consistency:** When opening the floating icon, the other floating options don't have the same visual treatment as the main icon. They should follow a consistent design language.
+> 3. **Main Floating Icon Opacity:** Unlike the other floating options, the main floating icon does not become dimmed. It is currently the only element that remains undimmed. I would like its opacity and dimming behavior to be consistent with the other floating options.
+
+> I prefer Option A, as the soft edge lighting aligns more closely with Infinix's XOS design language.
+>
+> I would also like you to update the overall appearance of the app, particularly the home screen, to complement the new design direction. Please implement the following changes:
+>
+> 1. **Overall UI Redesign:** Update the app's interface to match the new Liquid Glass aesthetic, including the updated visual style and color palette.
+> 2. **Dark Mode and Light Mode:** Implement both dark and light modes, allowing users to switch between them.
+> 3. **Splash Screen:** Update the splash screen to adapt to the currently selected theme or the last active theme when the app is launched.
+> 4. **App Icon:** Review the current app icon and determine whether it needs to be redesigned to complement the new UI, visual identity, and color palette. If necessary, update it to match the new design direction.
+
+### Implementation and verification
+
+The floating button and menu controls now share neutral glass with soft edge lighting. The button rests at 50% opacity and dims with the other controls when a slider opens. The handle kept its previous opacity and lost its outline. Setup, the menu editor, the app picker and control panels use a warm light or dark palette. Navi remembers the selected theme on relaunch and matches the splash to it. The launcher icon uses the same lens artwork.
+
+Testing uncovered a crash when the Apps panel tried to load an uncached shortcut during its first render. Initializing the icon loader before rendering fixed the crash. A regression test now opens the panel with an empty icon cache.
+
+On the Infinix HOT 70 X6895 running Android 16 with gesture navigation, both themes reopened with matching splash screens. Dragging, tucking, restoring, slider dimming, menu dismissal and Back navigation passed. The signed release updated in place and retained the saved menu and eight shortcuts. Opening, closing and reopening Apps displayed both rows of icons without a crash. The installed APK matched the signed build by SHA-256. Navi Debug and its test package were removed, and the release service and button were left active.
+
+All 51 unit tests passed. Six setup tests and three glass rendering tests passed on both the Infinix and an Android 16 emulator. After initial emulator startup timeouts, all three controls tests passed with no skips, including rotation, unavailable shortcut removal, brightness permission handling and TalkBack focus. Lint reported zero errors and 12 warnings. Theme persistence on Android 10 and 11 and TalkBack on the physical phone remain unverified.

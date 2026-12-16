@@ -59,11 +59,16 @@ internal class ControlsPanel(
     private val pad = context.dp(16)
     private val ink = context.getColor(R.color.ink)
     private val muted = context.getColor(R.color.muted)
+    private val tile = context.getColor(R.color.switch_track)
+    private val edge = context.getColor(R.color.line)
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val scroll = ScrollView(context)
     private val volume = MediaVolume(context)
     private val brightness = DisplayBrightness(context)
+    // The first render can request shortcut icons before the panel is attached.
+    private val iconLoads = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val iconWorker = Dispatchers.IO.limitedParallelism(1)
     private var refreshLevel: (() -> Unit)? = null
     private val tick = object : Runnable {
         override fun run() {
@@ -73,7 +78,7 @@ internal class ControlsPanel(
     }
 
     init {
-        background = GlassSheet(density, radius, inset.toFloat())
+        background = GlassSheet(context, radius, inset.toFloat())
         body.setPadding(pad, context.dp(8), pad, context.dp(12))
         scroll.addView(body)
         scroll.isVerticalScrollBarEnabled = false
@@ -93,12 +98,12 @@ internal class ControlsPanel(
 
     fun appsChanged() { if (page == ControlPage.Apps) render() }
 
-    private fun pressed(shape: Int, corner: Float = 0f) = RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), null,
+    private fun pressed(shape: Int, corner: Float = 0f) = RippleDrawable(ColorStateList.valueOf(tile), null,
         GradientDrawable().apply { this.shape = shape; cornerRadius = corner; setColor(Color.WHITE) })
 
     private fun iconButton(icon: Int, label: String, click: () -> Unit) = ImageButton(context).apply {
         setImageResource(icon)
-        imageTintList = ColorStateList.valueOf(Glass.INK)
+        imageTintList = ColorStateList.valueOf(ink)
         background = pressed(GradientDrawable.OVAL)
         contentDescription = label
         tooltipText = label
@@ -175,8 +180,8 @@ internal class ControlsPanel(
     /** A round frosted button that moves a level one step. */
     private fun stepper(icon: Int, label: String, step: () -> Unit) = ImageButton(context).apply {
         setImageResource(icon)
-        imageTintList = ColorStateList.valueOf(Glass.INK)
-        background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), GlassTile(density),
+        imageTintList = ColorStateList.valueOf(ink)
+        background = RippleDrawable(ColorStateList.valueOf(tile), GlassTile(density, fill = tile, stroke = edge),
             GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) })
         contentDescription = label
         tooltipText = label
@@ -256,16 +261,16 @@ internal class ControlsPanel(
             setStroke(context.dp(3), Color.TRANSPARENT)
         }
         thumbDrawable = StateListDrawable().apply {
-            addState(checked, thumb(Glass.INK_ON_SILVER))
-            addState(intArrayOf(), thumb(Glass.INK))
+            addState(checked, thumb(context.getColor(R.color.on_primary)))
+            addState(intArrayOf(), thumb(ink))
         }
         trackDrawable = StateListDrawable().apply {
             addState(checked, GradientDrawable().apply {
                 cornerRadius = thumbSize.toFloat()
-                colors = Glass.silver
+                colors = intArrayOf(ink, context.getColor(R.color.primary))
                 orientation = GradientDrawable.Orientation.TL_BR
             })
-            addState(intArrayOf(), GlassTile(density, thumbSize.toFloat(), 0x29FFFFFF, 0x47FFFFFF))
+            addState(intArrayOf(), GlassTile(density, thumbSize.toFloat(), tile, edge))
         }
         thumbTintList = null
         trackTintList = null
@@ -316,9 +321,6 @@ internal class ControlsPanel(
         row("Display settings") { open(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
     }
 
-    private val iconLoads = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val iconWorker = Dispatchers.IO.limitedParallelism(1)
-
     private fun appsPage() {
         val saved = apps()
         if (saved.isEmpty()) message("Choose the apps you want within reach. They appear here as icons.")
@@ -349,7 +351,7 @@ internal class ControlsPanel(
         val icon = ImageView(context).apply {
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             // A frosted placeholder holds the icon's place until it is drawn.
-            launcher.cachedIcon(app, iconSize)?.let(::setImageBitmap) ?: run { background = GlassTile(density, context.dp(14).toFloat()) }
+            launcher.cachedIcon(app, iconSize)?.let(::setImageBitmap) ?: run { background = GlassTile(density, context.dp(14).toFloat(), tile, edge) }
         }
         addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
         if (icon.drawable == null) iconLoads.launch {

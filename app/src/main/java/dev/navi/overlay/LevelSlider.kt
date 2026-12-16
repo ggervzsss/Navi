@@ -20,6 +20,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.SeekBar
 import androidx.core.graphics.withClip
+import dev.navi.R
 import dev.navi.actions.Level
 import kotlin.math.roundToInt
 
@@ -36,6 +37,11 @@ internal class LevelSlider(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shape = Path()
     private val glyph: Drawable = context.getDrawable(icon)!!.mutate()
+    // The vertical scrubber lives over the dimmed app. Horizontal sliders sit on a themed sheet.
+    private val track = if (vertical) Glass.TRACK else context.getColor(R.color.switch_track)
+    private val trackInk = if (vertical) Glass.INK else context.getColor(R.color.ink)
+    private val fillInk = if (vertical) Glass.INK_ON_SILVER else context.getColor(R.color.on_primary)
+    private val fillColors = if (vertical) Glass.silver else intArrayOf(trackInk, context.getColor(R.color.primary))
     private var fill: Shader? = null
     var level: Level? = null
         set(value) {
@@ -61,7 +67,7 @@ internal class LevelSlider(
         val radius = minOf(w, h) * .36f
         shape.rewind()
         shape.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Path.Direction.CW)
-        fill = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), Glass.silver, null, Shader.TileMode.CLAMP)
+        fill = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), fillColors, null, Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -71,7 +77,7 @@ internal class LevelSlider(
         canvas.withClip(shape) {
             paint.style = Paint.Style.FILL
             paint.shader = null
-            paint.color = Glass.TRACK
+            paint.color = track
             drawRect(0f, 0f, w, h, paint)
             paint.shader = fill
             paint.alpha = if (isEnabled) 255 else 96
@@ -83,7 +89,7 @@ internal class LevelSlider(
         paint.color = Glass.RIM_SOFT
         canvas.drawPath(shape, paint)
 
-        // The icon and value are light over the track and dark over the fill, split exactly at the fill's edge.
+        // Split the icon and value at the fill edge so both halves contrast with their backgrounds.
         val size = (24 * density).roundToInt()
         val edge = (16 * density).roundToInt()
         val iconX = if (vertical) (width - size) / 2 else edge
@@ -104,11 +110,11 @@ internal class LevelSlider(
         }
         val split = if (vertical) h * (1f - amount) else w * amount
         if (vertical) {
-            canvas.withClip(0f, 0f, w, split) { marks(Glass.INK) }
-            canvas.withClip(0f, split, w, h) { marks(Glass.INK_ON_SILVER) }
+            canvas.withClip(0f, 0f, w, split) { marks(trackInk) }
+            canvas.withClip(0f, split, w, h) { marks(fillInk) }
         } else {
-            canvas.withClip(split, 0f, w, h) { marks(Glass.INK) }
-            canvas.withClip(0f, 0f, split, h) { marks(Glass.INK_ON_SILVER) }
+            canvas.withClip(split, 0f, w, h) { marks(trackInk) }
+            canvas.withClip(0f, 0f, split, h) { marks(fillInk) }
         }
     }
 

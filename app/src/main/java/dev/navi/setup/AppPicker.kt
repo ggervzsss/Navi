@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -135,7 +134,7 @@ import kotlinx.coroutines.withContext
     }
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
     if (image != null) Image(image, null, modifier.size(size))
-    else Box(modifier.size(size).clip(RoundedCornerShape(size * .28f)).background(Color(0x14FFFFFF)))
+    else Box(modifier.size(size).clip(RoundedCornerShape(size * .28f)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)))
 }
 
 @Composable private fun ToolButton(icon: Int, label: String, enabled: Boolean, action: () -> Unit) {

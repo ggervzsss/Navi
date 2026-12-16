@@ -1,6 +1,10 @@
 <resources>
-    <style name="NaviBase" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowLightStatusBar">false</item>
+    <style name="NaviBase" parent="android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+        <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowBackground">@color/paper</item>
         <item name="android:colorAccent">@color/primary</item>
     </style>
@@ -12,6 +16,6 @@
     <item name="action_tuck" type="id"/>
     <item name="action_hold" type="id"/>
     <dimen name="button_size">56dp</dimen>
-    <dimen name="panel_radius">24dp</dimen>
+    <dimen name="panel_radius">28dp</dimen>
     <dimen name="panel_padding">20dp</dimen>
 </resources>

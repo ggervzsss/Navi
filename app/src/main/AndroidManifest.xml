@@ -23,7 +23,7 @@
         </activity>
         <activity android:name=".RecoveryActivity" android:exported="false"
             android:launchMode="singleTask" android:taskAffinity="${applicationId}.recovery"
-            android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+            android:excludeFromRecents="true" android:theme="@style/RecoveryTheme" />
         <service android:name=".NaviTileService" android:exported="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
             android:icon="@drawable/navi_tile" android:label="@string/app_name">

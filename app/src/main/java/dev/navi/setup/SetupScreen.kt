@@ -7,7 +7,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,11 +26,9 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.navi.R
 import dev.navi.ButtonState
@@ -40,46 +37,9 @@ import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
 import dev.navi.actions.allMenuActions
 import dev.navi.actions.defaultGestures
-import dev.navi.overlay.Glass
 import dev.navi.overlay.NaviButton
 
-/** Containers share one edge and text inside them shares another, on every setup page. */
-internal val PageEdge = 20.dp
-internal val GroupInset = 16.dp
-
-// Two corner sizes: one for containers and one for the controls inside them.
-private val NaviShapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(24.dp))
-
-// Five sizes carry every page: 30 for the app name, 22 and 18 for titles, 16 for rows and 14 for support.
-private val NaviType = Typography().run {
-    copy(
-        headlineLarge = headlineLarge.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.6).sp),
-        headlineSmall = headlineSmall.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.3).sp),
-        titleLarge = titleLarge.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
-        titleMedium = titleMedium.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp),
-        bodyLarge = bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
-        bodyMedium = bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
-        bodySmall = bodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.sp),
-        labelLarge = labelLarge.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
-    )
-}
-
-@Composable fun NaviTheme(content: @Composable () -> Unit) {
-    val base = darkColorScheme()
-    MaterialTheme(colorScheme = base.copy(
-        primary = colorResource(R.color.primary), onPrimary = colorResource(R.color.on_primary),
-        background = colorResource(R.color.paper), onBackground = colorResource(R.color.ink),
-        surface = colorResource(R.color.surface), onSurface = colorResource(R.color.ink),
-        onSurfaceVariant = colorResource(R.color.muted), outlineVariant = colorResource(R.color.line),
-        secondary = colorResource(R.color.primary), onSecondary = colorResource(R.color.on_primary),
-        secondaryContainer = colorResource(R.color.line), onSecondaryContainer = colorResource(R.color.ink),
-        surfaceContainerHigh = colorResource(R.color.surface), outline = colorResource(R.color.outline),
-        surfaceContainerHighest = colorResource(R.color.raised), surfaceTint = colorResource(R.color.primary)
-    ), typography = NaviType, shapes = NaviShapes, content = content)
-}
-
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<NaviAction>, Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<NaviAction>, Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onTheme: (Boolean) -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
     var editingMenu by rememberSaveable { mutableStateOf(false) }
     val gestures = state.settings?.gestures ?: defaultGestures
@@ -97,36 +57,36 @@ private val NaviType = Typography().run {
         Box(Modifier.glassBackdrop().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(scroll)
                 .padding(horizontal = PageEdge).padding(top = 12.dp, bottom = 32.dp)) {
-                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Image(painterResource(R.drawable.orbital_lens), null, Modifier.size(40.dp).background(colorResource(R.color.surface), CircleShape)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Image(painterResource(R.drawable.orbital_lens), null, Modifier.size(60.dp).offset(x = (-8).dp)
                         .onGloballyPositioned { onLogoPlaced(it.boundsInRoot()) }, alpha = if (showLogo) 1f else 0f)
-                    Text("Navi", modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                    if (state.buttonVisible) TextButton(onClick = onClose) { Text("Close setup") }
+                    Text("Navi", modifier = Modifier.weight(1f).offset(x = (-16).dp), style = MaterialTheme.typography.headlineLarge)
+                    ThemeSwitch(onTheme)
+                    if (state.buttonVisible) IconButton(onClick = onClose, modifier = Modifier.frosted(CircleShape)) {
+                        Icon(painterResource(R.drawable.close), "Close setup", Modifier.size(20.dp))
+                    }
                 }
-                Spacer(Modifier.height(20.dp))
-                StatusCard(state, onShow, { disclosure = true }, onSettings, onRetry)
-                TextButton(onClick = onAddTile, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Add to Quick Settings")
-                }
+                Spacer(Modifier.height(16.dp))
+                StatusCard(state, onShow, { disclosure = true }, onSettings, onRetry, onAddTile, gestures)
 
                 SectionHeading("Gestures")
                 Group {
                     for (gesture in Gesture.entries) {
-                        SettingRow(gesture.label, gestures.getValue(gesture).label, enabled = settings != null) { editing = gesture }
-                        RowDivider()
+                        if (gesture != Gesture.SingleTap) RowDivider()
+                        val action = gestures.getValue(gesture)
+                        SettingRow(gesture.label, action.label, action.icon, enabled = settings != null) { editing = gesture }
                     }
-                    Practice(settings?.reduceMotion == true, gestures)
                 }
 
                 SectionHeading("Menu")
                 Group {
                     val menuCount = settings?.menuActions?.size ?: allMenuActions.size
-                    SettingRow("Customize menu", "$menuCount of ${allMenuActions.size} shown",
+                    SettingRow("Customize menu", "$menuCount of ${allMenuActions.size} shown", R.drawable.control_center,
                         enabled = settings != null) { editingMenu = true }
                     RowDivider()
                     val count = settings?.apps?.size ?: 0
-                    SettingRow("Choose apps", if (count == 0) "None" else "$count chosen", onClick = onChooseApps)
+                    SettingRow("Choose apps", if (count == 0) "None" else "$count chosen", R.drawable.apps, onClick = onChooseApps)
                 }
 
                 SectionHeading("Accessibility")
@@ -186,34 +146,9 @@ private val NaviType = Typography().run {
     )
 }
 
-@Composable internal fun SectionHeading(title: String, top: Dp = 28.dp) {
-    Text(title, Modifier.padding(start = GroupInset, top = top, bottom = 10.dp).semantics { heading() },
+@Composable internal fun SectionHeading(title: String, top: Dp = 22.dp) {
+    Text(title, Modifier.padding(start = 6.dp, top = top, bottom = 10.dp).semantics { heading() },
         style = MaterialTheme.typography.titleLarge)
-}
-
-// Setup's groups are the overlay's frosted glass, laid flat: a faint white frost brighter at the top and a rim lit from above.
-private val GroupFrost = Brush.verticalGradient(listOf(Color(0x1CFFFFFF), Color(0x0DFFFFFF)))
-private val GroupRim = Brush.verticalGradient(listOf(Color(0x3DFFFFFF), Color(0x0FFFFFFF)))
-
-/** Related rows share one frosted surface. Groups never nest. */
-@Composable internal fun Group(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shape = MaterialTheme.shapes.large
-    Column(modifier.fillMaxWidth().clip(shape).background(GroupFrost).border(1.dp, GroupRim, shape), content = content)
-}
-
-/**
- * Two soft, cool glows behind every setup page. Glass reads as glass only with something behind it,
- * and these echo the light XOS's frosted panels pick up from the wallpaper.
- */
-internal fun Modifier.glassBackdrop() = drawWithCache {
-    val upper = Brush.radialGradient(listOf(Color(0x2B9AA9BD), Color.Transparent),
-        center = Offset(size.width * .95f, size.height * .02f), radius = size.width * 1.05f)
-    val lower = Brush.radialGradient(listOf(Color(0x1C7F8DA3), Color.Transparent),
-        center = Offset(0f, size.height * .78f), radius = size.width * .95f)
-    onDrawBehind {
-        drawRect(upper)
-        drawRect(lower)
-    }
 }
 
 @Composable internal fun RowDivider() {
@@ -221,11 +156,15 @@ internal fun Modifier.glassBackdrop() = drawWithCache {
 }
 
 /** The one row every setting uses: a title, its current value and a chevron. */
-@Composable private fun SettingRow(title: String, value: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+@Composable private fun SettingRow(title: String, value: String? = null, icon: Int? = null, enabled: Boolean = true, onClick: () -> Unit) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .heightIn(min = 56.dp).padding(horizontal = GroupInset, vertical = 10.dp).alpha(if (enabled) 1f else .38f),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (icon != null) Box(Modifier.size(34.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .065f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), null, Modifier.size(19.dp))
+        }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         if (value != null) Text(value, Modifier.widthIn(max = 150.dp), style = MaterialTheme.typography.bodyMedium,
             color = quiet, textAlign = TextAlign.End)
@@ -233,7 +172,25 @@ internal fun Modifier.glassBackdrop() = drawWithCache {
     }
 }
 
-@Composable private fun StatusCard(state: SetupState, onShow: (Boolean) -> Unit, enable: () -> Unit, settings: () -> Unit, retry: () -> Unit) {
+@Composable private fun ThemeSwitch(onTheme: (Boolean) -> Unit) {
+    val dark = isSystemInDarkTheme()
+    Row(Modifier.frosted(CircleShape).selectableGroup()) {
+        for (night in listOf(false, true)) {
+            val selected = dark == night
+            Box(Modifier.size(48.dp).clip(CircleShape).selectable(selected, role = Role.RadioButton,
+                onClick = { if (!selected) onTheme(night) }).padding(4.dp)
+                .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(if (night) R.drawable.moon else R.drawable.brightness),
+                    if (night) "Dark mode" else "Light mode", Modifier.size(21.dp),
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+}
+
+@Composable private fun StatusCard(state: SetupState, onShow: (Boolean) -> Unit, enable: () -> Unit,
+    settings: () -> Unit, retry: () -> Unit, addTile: () -> Unit, gestures: Map<Gesture, NaviAction>) {
     val mode = state.mode
     val working = mode == ButtonState.On
     val action = when (mode) {
@@ -252,48 +209,60 @@ internal fun Modifier.glassBackdrop() = drawWithCache {
             ButtonState.On -> onShow(false)
         }
     }
-    val shape = MaterialTheme.shapes.large
-    // The card is the same smoked glass as the floating controls, made opaque for text.
-    val fill = remember { Glass.sheet.map { Color(it) } }
-    val rim = remember { Glass.rim.map { Color(it).let { c -> c.copy(alpha = c.alpha * .7f) } } }
-    Column(Modifier.fillMaxWidth().clip(shape).background(Brush.linearGradient(fill)).border(1.dp, Brush.linearGradient(rim), shape)
-        .drawWithCache {
-            // A softly lit orbital horizon links setup to the launcher's silver lens.
-            val radius = size.width * .54f
-            val center = Offset(size.width * 1.09f, -radius * .48f)
-            val light = Brush.radialGradient(colorStops = arrayOf(
-                0f to Color(0x005D5E63), .88f to Color(0x105D5E63),
-                .982f to Color(0x586E7077), .994f to Color(0xBBE1E2E5),
-                1f to Color(0x30696A70)), center = center, radius = radius)
-            onDrawBehind { drawCircle(light, radius, center) }
-        }.padding(dimensionResource(R.dimen.panel_padding))) {
-        Text("Floating button", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val dot = MaterialTheme.colorScheme.primary
-            Canvas(Modifier.size(8.dp)) {
-                if (working) drawCircle(dot)
-                else drawCircle(dot, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-            }
-            val status = if (working && state.settings?.position?.tucked == true) "Tucked" else state.status
-            Text(status, style = MaterialTheme.typography.labelLarge)
+    var lastGesture by remember(gestures) { mutableStateOf<Gesture?>(null) }
+    LaunchedEffect(lastGesture) {
+        if (lastGesture != null) {
+            kotlinx.coroutines.delay(2400)
+            lastGesture = null
         }
-        Spacer(Modifier.height(12.dp))
+    }
+    val accent = colorResource(R.color.accent)
+    val glow = colorResource(R.color.glow)
+    Column(Modifier.fillMaxWidth().frosted(MaterialTheme.shapes.extraLarge)
+        .drawWithCache {
+            // The practice lens sits inside a broad reflection that falls away behind the text.
+            val center = Offset(size.width - 66.dp.toPx(), 64.dp.toPx())
+            val radius = 142.dp.toPx()
+            val light = Brush.radialGradient(colorStops = arrayOf(
+                0f to glow.copy(alpha = .83f), .45f to glow.copy(alpha = .26f),
+                .52f to Color.White.copy(alpha = .24f), .53f to Color.White.copy(alpha = .04f),
+                .77f to glow.copy(alpha = .12f), .78f to Color.White.copy(alpha = .27f),
+                1f to Color.White.copy(alpha = 0f)), center = center, radius = radius)
+            onDrawBehind { drawCircle(light, radius, center) }
+        }.padding(horizontal = dimensionResource(R.dimen.panel_padding)).padding(top = 18.dp, bottom = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Floating button", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Canvas(Modifier.size(9.dp)) {
+                        if (working) drawCircle(accent)
+                        else drawCircle(accent, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                    }
+                    val status = if (working && state.settings?.position?.tucked == true) "Tucked" else state.status
+                    Text(status, style = MaterialTheme.typography.labelLarge, color = accent)
+                }
+            }
+            Practice(state.settings?.reduceMotion == true, gestures) { lastGesture = it }
+        }
+        Spacer(Modifier.height(10.dp))
         val name = stringResource(R.string.app_name)
         val body = when (mode) {
-            ButtonState.Disabled, ButtonState.Checking -> "Give Navi accessibility access to navigate across apps. Navi does not read your screen."
+            ButtonState.Disabled, ButtonState.Checking -> "Allow accessibility access to navigate across apps. Navi doesn’t read your screen."
             ButtonState.Paused -> "Your button is hidden. Tap the $name tile or Show button to resume."
             ButtonState.Disconnected -> "Access is on, but the service is disconnected. If the button stays hidden, open Accessibility, select $name, turn it off, wait a few seconds and turn it back on."
             ButtonState.Missing -> "Android hasn’t displayed the button. Try again. If it stays hidden, switch $name off in Accessibility, wait a few seconds and switch it back on."
             ButtonState.On -> if (state.settings?.position?.tucked == true)
                 "Touch the tab or drag it inward to bring the full button back."
-            else "Drag to move. Drag all the way to an edge to tuck the button, then touch the tab to restore it."
+            else "Drag to move the button. Drag to the screen edge to tuck it away."
         }
-        Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        val feedback = lastGesture?.let { "${it.label} recognized. ${gestures.getValue(it).label}." }
+        Text(feedback ?: body, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, minLines = 2,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (mode == ButtonState.Disconnected && state.lastExit != null) {
             Text(state.lastExit, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
         val size = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         // Hiding the button is rarely wanted, so it does not get the screen's loudest control.
         if (working) OutlinedButton(onClick = act, enabled = state.settings != null, shape = MaterialTheme.shapes.small, modifier = size,
@@ -302,23 +271,20 @@ internal fun Modifier.glassBackdrop() = drawWithCache {
         if (mode == ButtonState.Missing) {
             TextButton(onClick = settings, modifier = size) { Text("Open Accessibility settings") }
         }
+        TextButton(onClick = addTile, modifier = size) {
+            Icon(painterResource(R.drawable.plus), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Add to Quick Settings")
+        }
     }
 }
 
-@Composable private fun Practice(reduceMotion: Boolean, gestures: Map<Gesture, NaviAction>) {
-    var lastGesture by rememberSaveable(gestures) { mutableStateOf<Gesture?>(null) }
-    val response = lastGesture?.let { "${it.label} recognized. ${gestures.getValue(it).label}." }
-        ?: "Try a gesture here without leaving setup."
-    val report by rememberUpdatedState<(Gesture) -> Unit> { lastGesture = it }
-    Column(Modifier.fillMaxWidth().padding(horizontal = GroupInset).padding(top = 22.dp, bottom = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
+@Composable private fun Practice(reduceMotion: Boolean, gestures: Map<Gesture, NaviAction>, onGesture: (Gesture) -> Unit) {
+    val report by rememberUpdatedState(onGesture)
+    Column(Modifier.widthIn(max = 100.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         AndroidView(factory = { context ->
             NaviButton(context, { report(it) }).apply { contentDescription = "Practice Navi button" }
-        }, update = { it.reduceMotion = reduceMotion; it.gestures = gestures }, modifier = Modifier.size(dimensionResource(R.dimen.button_size)))
-        Spacer(Modifier.height(12.dp))
-        Text("Practice button", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(2.dp))
-        Text(response, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }, update = { it.reduceMotion = reduceMotion; it.gestures = gestures }, modifier = Modifier.size(72.dp))
+        Text("Practice button", style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
     }
 }

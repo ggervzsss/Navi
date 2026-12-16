@@ -1,13 +1,19 @@
 <resources>
-    <!-- One graphite ramp and one silver accent. The overlay's glass in Glass.kt is tuned to sit on it. -->
-    <color name="paper">#08090B</color>
-    <color name="surface">#191A1D</color>
-    <color name="raised">#35363B</color>
-    <color name="line">#393A40</color>
-    <color name="outline">#797A80</color>
-    <color name="muted">#BCBDC3</color>
-    <color name="ink">#F4F4F5</color>
-    <color name="primary">#E1E2E6</color>
-    <color name="on_primary">#141518</color>
-    <color name="splash">#212226</color>
+    <color name="paper">#F1F0ED</color>
+    <color name="surface">#FBFAF8</color>
+    <color name="raised">#DEDCD7</color>
+    <color name="line">#2029231C</color>
+    <color name="outline">#76726C</color>
+    <color name="muted">#595650</color>
+    <color name="ink">#242321</color>
+    <color name="primary">#34312E</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="splash">#F1F0ED</color>
+    <color name="glow">#E4BD96</color>
+    <color name="wash">#C4C4BE</color>
+    <color name="accent">#745130</color>
+    <color name="sheet_start">#F5FFFEFC</color>
+    <color name="sheet_end">#F9EDECE9</color>
+    <color name="switch_track">#1C362819</color>
+    <bool name="light_bars">true</bool>
 </resources>

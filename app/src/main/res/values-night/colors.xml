@@ -1,0 +1,19 @@
+<resources>
+    <color name="paper">#191918</color>
+    <color name="surface">#323130</color>
+    <color name="raised">#514F4D</color>
+    <color name="line">#24FFFFFF</color>
+    <color name="outline">#A29F9B</color>
+    <color name="muted">#D1CECA</color>
+    <color name="ink">#FAF9F6</color>
+    <color name="primary">#F6F3EE</color>
+    <color name="on_primary">#242321</color>
+    <color name="splash">#191918</color>
+    <color name="glow">#936746</color>
+    <color name="wash">#504B46</color>
+    <color name="accent">#F2CEAA</color>
+    <color name="sheet_start">#F54A4845</color>
+    <color name="sheet_end">#F9282726</color>
+    <color name="switch_track">#21FFFFFF</color>
+    <bool name="light_bars">false</bool>
+</resources>

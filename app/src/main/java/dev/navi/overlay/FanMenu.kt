@@ -23,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.graphics.withSave
+import dev.navi.R
 import dev.navi.actions.DisplayBrightness
 import dev.navi.actions.Level
 import dev.navi.actions.LevelControl
@@ -34,6 +35,7 @@ import kotlin.math.roundToInt
 
 // Resting on a level control this long turns the slide into a scrub.
 private const val DWELL_MS = 450L
+private const val SCRUB_ALPHA = .28f
 
 /** The button keeps the original pointer stream. Taps and accessibility clicks use the same targets. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility") // Created by the overlay controller with a live anchor.
@@ -63,10 +65,22 @@ internal class FanMenu(
     private val discs = mutableMapOf<NaviAction, GlassDisc>()
     private val glows = mutableMapOf<NaviAction, ValueAnimator>()
     private var selected: NaviAction? = null
-    private val hub = View(context)
+    private val glass = ParticleGlass()
+    private val hub = object : View(context) {
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            anchor.menuFace = this
+        }
+
+        override fun onDraw(canvas: Canvas) = anchor.drawFace(canvas)
+
+        override fun onDetachedFromWindow() {
+            if (anchor.menuFace === this) anchor.menuFace = null
+            super.onDetachedFromWindow()
+        }
+    }
     private val caption = TextView(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    private val scrimShape = Path().apply { fillType = Path.FillType.EVEN_ODD }
     private var scrim = 1f
     private var scrimFade: ValueAnimator? = null
     private val traces = mutableMapOf<NaviAction, Shader>()
@@ -111,9 +125,9 @@ internal class FanMenu(
             gravity = Gravity.CENTER
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Glass.INK)
+            setTextColor(context.getColor(R.color.ink))
             setPadding(context.dp(12), context.dp(6), context.dp(12), context.dp(6))
-            background = GlassSheet(density, 14f * density)
+            background = GlassSheet(context, 14f * density)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             visibility = INVISIBLE
         }
@@ -129,7 +143,7 @@ internal class FanMenu(
         targets.clear()
         discs.clear()
         for ((index, action) in actions.withIndex()) {
-            val disc = GlassDisc(density)
+            val disc = GlassDisc(glass)
             val target = ImageButton(context).apply {
                 contentDescription = action.label
                 tooltipText = action.label
@@ -163,15 +177,6 @@ internal class FanMenu(
             lastAnchorX = ax
             lastAnchorY = ay
             positionsDirty = false
-            // The scrim leaves the button and its edge backing undimmed. They are the menu's hub.
-            val unit = anchor.width / 56f
-            val far = width * 2f
-            scrimShape.rewind()
-            // Rewinding a path also resets its fill rule.
-            scrimShape.fillType = Path.FillType.EVEN_ODD
-            scrimShape.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
-            scrimShape.addRoundRect(if (right) hub.left + 1.5f * unit else -far, hub.top + 1.5f * unit,
-                if (right) far else hub.right - 1.5f * unit, hub.bottom - 1.5f * unit, 26f * unit, 26f * unit, Path.Direction.CW)
             fitTraces(ax, ay)
         }
         for ((action, target) in targets) {
@@ -235,7 +240,7 @@ internal class FanMenu(
         paint.style = Paint.Style.FILL
         paint.color = Glass.SCRIM
         paint.alpha = ((Glass.SCRIM ushr 24) * scrim).toInt()
-        canvas.drawPath(scrimShape, paint)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         drawTraces(canvas)
     }
 
@@ -437,10 +442,9 @@ internal class FanMenu(
         scrub = Scrub(action, control, level, lastRawY, center.x.toFloat(), slider)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val moving = anchor.motionAllowed
+        fadeForScrub(hub, SCRUB_ALPHA, moving)
         for ((other, view) in targets) {
-            view.animate().cancel()
-            val alpha = if (other == action) 0f else .28f
-            if (moving) view.animate().alpha(alpha).setStartDelay(0).setDuration(Motion.QUICK).start() else view.alpha = alpha
+            fadeForScrub(view, if (other == action) 0f else SCRUB_ALPHA, moving)
         }
         if (moving) {
             slider.alpha = 0f
@@ -471,16 +475,20 @@ internal class FanMenu(
         if (range <= 30) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
+    private fun fadeForScrub(view: View, alpha: Float, moving: Boolean) {
+        view.animate().cancel()
+        if (moving) view.animate().alpha(alpha).setStartDelay(0).setDuration(Motion.QUICK).start()
+        else view.alpha = alpha
+    }
+
     private fun endScrub() {
         val active = scrub ?: return
         scrub = null
         active.slider.animate().cancel()
         removeView(active.slider)
         val moving = anchor.motionAllowed && isAttachedToWindow
-        for (view in targets.values) {
-            view.animate().cancel()
-            if (moving) view.animate().alpha(1f).setStartDelay(0).setDuration(Motion.QUICK).start() else view.alpha = 1f
-        }
+        fadeForScrub(hub, 1f, moving)
+        for (view in targets.values) fadeForScrub(view, 1f, moving)
         if (moving) follow(Motion.QUICK)
         invalidate()
     }
@@ -514,6 +522,7 @@ internal class FanMenu(
         following?.cancel()
         glows.values.forEach { it.cancel() }
         glows.clear()
+        hub.animate().cancel()
         targets.values.forEach { it.animate().cancel() }
         super.onDetachedFromWindow()
     }

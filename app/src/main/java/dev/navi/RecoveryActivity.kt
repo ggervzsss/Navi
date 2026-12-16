@@ -2,6 +2,7 @@ package dev.navi
 
 import android.content.Intent
 import android.os.Bundle
+import android.content.Context
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
@@ -29,6 +30,8 @@ class RecoveryActivity : ComponentActivity() {
     }
 
     private val model by viewModels<RecoveryModel>()
+
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(newBase.withAppTheme())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -16,10 +16,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -40,7 +37,7 @@ private const val DASHES = 84
 private val ICON_BOX = 288.dp
 
 /**
- * Continues the system splash. The launcher icon's field and corner panels grow to fill the screen
+ * Continues the system splash. The theme's halo expands behind the lens
  * while the floating button's dashes spiral out from behind the lens. The scene then dissolves into setup
  * as the lens settles onto the header logo at [logo]. It holds the system splash's frame until the
  * Reduce motion setting has loaded, so that setting applies from the first movement.
@@ -65,29 +62,20 @@ private val ICON_BOX = 288.dp
     }
     val lens = painterResource(R.drawable.orbital_lens)
     val flat = colorResource(R.color.splash)
+    val glow = colorResource(R.color.glow)
+    val ink = colorResource(R.color.ink)
     // The intro covers setup, so it takes touches. A tap skips straight to the screen underneath.
     Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onDone() } }.graphicsLayer { alpha = veil.value }) {
         val w = size.width
         val h = size.height
         val grown = spread.value
         val center = Offset(w / 2, h / 2)
-        // The launcher icon's field, stretched from its 108-unit square to the screen.
-        drawRect(Brush.linearGradient(listOf(Color(0xFF393A40), Color(0xFF090A0B)),
-            Offset(w * 8 / 108, 0f), Offset(w * 94 / 108, h)))
-        val sx = w / 108
-        val sy = h / 108
-        val panels = Path().apply {
-            moveTo(0f, 45 * sy); quadraticTo(29 * sx, 37 * sy, 45 * sx, 0f); lineTo(0f, 0f); close()
-            moveTo(59 * sx, h); quadraticTo(72 * sx, 78 * sy, w, 71 * sy); lineTo(w, h); close()
-        }
-        drawPath(panels, Color(0xFF141518))
-        drawPath(panels, Color(0xFF727378), style = Stroke(1.dp.toPx()))
-        drawRect(flat, alpha = (1f - grown * 2.4f).coerceIn(0f, 1f))
-
         val box = ICON_BOX.toPx()
         val lensRadius = box * 31 / 108
-        drawCircle(Brush.radialGradient(listOf(Color(0x30FFFFFF), Color.Transparent), center, lensRadius * 2.8f),
-            lensRadius * 2.8f, center, alpha = grown.coerceAtMost(1f))
+        drawRect(flat)
+        val radius = lensRadius + grown * size.maxDimension * .75f
+        drawCircle(Brush.radialGradient(listOf(glow, glow.copy(alpha = 0f)), center, radius),
+            radius, center, alpha = grown * .76f)
         // The floating button's dash field on the same golden-angle spiral, scaled to reach the corners.
         val unit = 1.5.dp.toPx()
         val reach = hypot(w, h) / 2
@@ -101,7 +89,7 @@ private val ICON_BOX = 288.dp
             val y = center.y + s * orbit
             val length = (1.05f + (i % 4) * .35f) * unit * (1f + depth * .6f)
             val opacity = (128 + (i * 31 % 128)) / 255f * (1f - depth * .45f)
-            drawLine(Color(0xFFF3F4F7).copy(alpha = opacity), Offset(x - s * length, y + c * length),
+            drawLine(ink.copy(alpha = opacity * grown), Offset(x - s * length, y + c * length),
                 Offset(x + s * length, y - c * length), (1.15f + (i % 3) * .23f) * unit, StrokeCap.Round)
         }
     }

@@ -8,19 +8,23 @@ import kotlin.math.*
 /**
  * Artwork in a 56-unit coordinate space. The input window keeps its full size as the glass tucks.
  *
- * The lens is liquid glass over a particle field: a dark base for contrast, a white frost that is brighter
- * at the top, a caustic glow where light leaves the bottom, a specular sheen, and a double rim whose
- * highlight drifts with [glint]. Every shader is built once. Animation only moves their matrices.
+ * The center stays clear enough to see the app below. Paired gray and white highlights give the lens and
+ * its markings contrast over both light and dark apps. Animation only moves the shader matrices.
  */
 internal class ParticleGlass {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-    private val frost = LinearGradient(0f, 4f, 0f, 52f, Glass.frost, Glass.frostStops, Shader.TileMode.CLAMP)
-    private val caustic = RadialGradient(28f, 46f, 20f, 0x2EFFFFFF, 0, Shader.TileMode.CLAMP)
-    private val sheen = RadialGradient(22f, 13f, 15f, 0x4DFFFFFF, 0, Shader.TileMode.CLAMP)
+    private val tint = LinearGradient(18f, 4f, 38f, 52f,
+        intArrayOf(0x60FFFFFF, 0x42898989, 0x526E6E6E, 0x58FFFFFF),
+        floatArrayOf(0f, .44f, .78f, 1f), Shader.TileMode.CLAMP)
+    private val reflections = arrayOf(
+        RadialGradient(18f, 11f, 18f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP),
+        RadialGradient(36f, 49f, 16f, 0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+    )
     // A bright highlight, a quiet stretch, and a fainter bounce on the opposite side.
     private val rim = SweepGradient(28f, 28f,
-        intArrayOf(0x33FFFFFF, 0xF5FFFFFF.toInt(), 0x47FFFFFF, 0x24FFFFFF, 0x99FFFFFF.toInt(), 0x2EFFFFFF, 0x33FFFFFF),
+        intArrayOf(0x18FFFFFF, 0xD9FFFFFF.toInt(), 0x18FFFFFF, 0x09FFFFFF, 0xA6FFFFFF.toInt(), 0x12FFFFFF, 0x18FFFFFF),
         floatArrayOf(0f, .09f, .24f, .45f, .59f, .76f, 1f))
+    private val silver = LinearGradient(8f, 4f, 48f, 52f, Glass.silver, null, Shader.TileMode.CLAMP)
     private val move = Matrix()
     private val turn = Matrix()
 
@@ -53,6 +57,24 @@ internal class ParticleGlass {
         }
     }
 
+    /** Menu controls and the editor use the same glass, replacing the particles with an action glyph. */
+    fun drawDisc(canvas: Canvas, diameter: Float, active: Float) {
+        val scale = diameter / 48f
+        canvas.withScale(scale, scale) {
+            translate(-4f, -4f)
+            val lens = Lens(0f, 0f)
+            drawBackdrop(this, lens)
+            if (active > 0f) {
+                paint.shader = silver
+                paint.alpha = (255 * active).toInt()
+                drawCircle(28f, 28f, 24f, paint)
+                paint.shader = null
+                paint.alpha = 255
+            }
+            drawRim(this, lens, 0f)
+        }
+    }
+
     /** The lens's shape in the 56-unit space as the glass tucks against an edge. */
     private class Lens(tuckProgress: Float, edge: Float) {
         val attached = abs(edge)
@@ -79,36 +101,24 @@ internal class ParticleGlass {
             val shellRadius = 26f - 8f * tuck
             paint.style = Paint.Style.FILL
             paint.shader = null
-            paint.color = Color.argb((150 * attached).toInt(), 21, 23, 27)
-            canvas.drawRoundRect(shellLeft, shellTop, shellRight, 56f - shellTop, shellRadius, shellRadius, paint)
-            paint.color = Color.argb((30 * attached).toInt(), 255, 255, 255)
-            canvas.drawRoundRect(shellLeft, shellTop, shellRight, 56f - shellTop, shellRadius, shellRadius, paint)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = .7f
-            paint.color = Color.argb((80 * attached).toInt(), 255, 255, 255)
+            paint.color = Color.argb((48 * attached).toInt(), 154, 154, 154)
             canvas.drawRoundRect(shellLeft, shellTop, shellRight, 56f - shellTop, shellRadius, shellRadius, paint)
         }
         move.setTranslate(cx - 28f, 0f)
         paint.style = Paint.Style.FILL
-        paint.shader = null
-        paint.color = Glass.BASE
+        paint.color = Color.WHITE
+        tint.setLocalMatrix(move)
+        paint.shader = tint
         // The window leaves four units around the lens, which bounds the shadow.
-        paint.setShadowLayer(3f, 0f, 1f, Glass.SHADOW)
+        paint.setShadowLayer(3f, 0f, 1f, 0x34303030)
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint)
         paint.clearShadowLayer()
-        paint.color = Color.WHITE
-        // The sheen is a reflection on the glass's surface, lit from the upper left.
-        for (layer in arrayOf(frost, caustic, sheen)) {
+        for (layer in reflections) {
             layer.setLocalMatrix(move)
             paint.shader = layer
             canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint)
         }
-        // A faint inner edge gives the glass thickness.
         paint.shader = null
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = .6f
-        paint.color = 0x1FFFFFFF
-        canvas.drawRoundRect(left + 2f, top + 2f, right - 2f, bottom - 2f, radius - 2f, radius - 2f, paint)
     }
 
     private fun drawLive(canvas: Canvas, lens: Lens, phase: Float, pulse: Float, focus: Boolean, glint: Float) = with(lens) {
@@ -126,31 +136,48 @@ internal class ParticleGlass {
             val x = cx + c * r
             val y = 28f + s * r * .88f
             val length = 1.05f + (i % 4) * .35f
-            paint.color = (((128 + (i * 31 % 128)) * opacity).toInt() shl 24) or Glass.DASH
-            paint.strokeWidth = 1.15f + (i % 3) * .23f + pulse * .35f
+            val strength = (128 + (i * 31 % 128)) * opacity
+            val weight = 1.15f + (i % 3) * .23f + pulse * .35f
+            // Offset the shade slightly so the silver dashes catch light along their top edge.
+            paint.color = Color.argb((strength * .85f).toInt(), 65, 65, 65)
+            paint.strokeWidth = weight + .55f
+            canvas.drawLine(x - s*length, y + c*length + .55f, x + s*length, y - c*length + .55f, paint)
+            paint.color = Color.argb(strength.toInt(), 255, 255, 255)
+            paint.strokeWidth = weight
             canvas.drawLine(x - s*length, y + c*length, x + s*length, y - c*length, paint)
         }
 
+        drawRim(canvas, lens, glint)
+
+        if (focus) {
+            paint.color = 0xFF414141.toInt()
+            paint.strokeWidth = 3.2f
+            canvas.drawRoundRect(left - 2.4f, top - 2.4f, right + 2.4f, bottom + 2.4f, radius + 2.4f, radius + 2.4f, paint)
+            paint.color = Color.WHITE
+            paint.strokeWidth = 1.8f
+            canvas.drawRoundRect(left - 2.4f, top - 2.4f, right + 2.4f, bottom + 2.4f, radius + 2.4f, radius + 2.4f, paint)
+        }
+        if (tuck > 0f) {
+            val grip = cx - side * 4f * tuck
+            paint.color = Color.argb((240 * tuck).toInt(), 65, 65, 65)
+            paint.strokeWidth = 4f
+            canvas.drawLine(grip, 21f, grip, 35f, paint)
+            paint.color = Color.argb((255 * tuck).toInt(), 255, 255, 255)
+            paint.strokeWidth = 2f
+            canvas.drawLine(grip, 21f, grip, 35f, paint)
+        }
+    }
+
+    private fun drawRim(canvas: Canvas, lens: Lens, glint: Float) = with(lens) {
         // The highlight rests at the upper left, 225 degrees clockwise from the sweep's start.
         turn.setRotate(196f + glint, 28f, 28f)
         turn.postTranslate(cx - 28f, 0f)
         rim.setLocalMatrix(turn)
         paint.color = Color.WHITE
         paint.shader = rim
-        paint.strokeWidth = 1.15f
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.05f
         canvas.drawRoundRect(left + .55f, top + .55f, right - .55f, bottom - .55f, radius - .55f, radius - .55f, paint)
         paint.shader = null
-
-        if (focus) {
-            paint.color = Color.WHITE
-            paint.strokeWidth = 1.8f
-            canvas.drawRoundRect(left - 2.4f, top - 2.4f, right + 2.4f, bottom + 2.4f, radius + 2.4f, radius + 2.4f, paint)
-        }
-        if (tuck > 0f) {
-            paint.color = Color.argb((225 * tuck).toInt(), 236, 237, 240)
-            paint.strokeWidth = 2f
-            val grip = cx - side * 4f * tuck
-            canvas.drawLine(grip, 21f, grip, 35f, paint)
-        }
     }
 }

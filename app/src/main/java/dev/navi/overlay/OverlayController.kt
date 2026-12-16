@@ -21,6 +21,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 import android.window.OnBackInvokedDispatcher
 import dev.navi.R
+import dev.navi.withAppTheme
 import dev.navi.preferences.Position
 import kotlin.math.roundToInt
 
@@ -31,7 +32,7 @@ private const val SETTLE_SECONDS = .6f
 // Longest wait for Android to hand input focus back to the app under a closing menu.
 private const val FOCUS_TIMEOUT_MS = 250L
 // Opacity of the button once it has been left alone over another app.
-private const val REST_ALPHA = .62f
+private const val REST_ALPHA = .50f
 
 /** Owns only the button-sized input window and, while open, a focusable menu window. */
 internal class OverlayController(
@@ -258,7 +259,7 @@ internal class OverlayController(
         bindBack(menu)
     }
 
-    private fun newFan(anchor: NaviButton) = FanMenu(context, anchor, position.right, menuActions, menuLayout, ::selectAction) {
+    private fun newFan(anchor: NaviButton) = FanMenu(context.withAppTheme(), anchor, position.right, menuActions, menuLayout, ::selectAction) {
         dismissMenu(true, animate = true)
     }
 
@@ -297,7 +298,7 @@ internal class OverlayController(
     }
 
     private fun openPanel(page: ControlPage) {
-        val controls = ControlsPanel(context, launcher, { apps }, page, { dismissMenu(true, animate = true) }, ::openMenu) {
+        val controls = ControlsPanel(context.withAppTheme(), launcher, { apps }, page, { dismissMenu(true, animate = true) }, ::openMenu) {
             panel?.let { wm.updateViewLayout(it, panelParams(it)) }
         }
         wm.addView(controls, panelParams(controls))
