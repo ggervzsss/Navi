@@ -1,6 +1,6 @@
 package dev.navi.overlay
 
-import dev.navi.actions.NaviAction
+import dev.navi.actions.MenuItem
 import dev.navi.actions.allMenuActions
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -24,27 +24,32 @@ internal object MenuSlots {
         listOf(1, 5, 11, 13), listOf(1, 5, 8, 11, 13), listOf(0, 4, 5, 11, 10, 12),
         listOf(0, 1, 4, 8, 10, 13, 12), listOf(0, 1, 4, 5, 11, 10, 13, 12),
         listOf(0, 1, 4, 5, 8, 11, 10, 13, 12), listOf(0, 1, 4, 3, 5, 11, 9, 10, 13, 12),
-        listOf(0, 1, 4, 3, 5, 8, 11, 9, 10, 13, 12))
-    val defaults = allMenuActions.zip(byCount.last()).toMap()
+        listOf(0, 1, 4, 3, 5, 8, 11, 9, 10, 13, 12),
+        // Keep the default eleven in place when the first app fills the empty inner spot.
+        listOf(0, 1, 4, 3, 5, 8, 11, 9, 10, 13, 12, 7))
+    val defaults: Map<MenuItem, Int> = allMenuActions.zip(byCount[allMenuActions.size]).toMap()
 
-    fun layout(actions: List<NaviAction>, saved: Map<NaviAction, Int>) =
-        if (saved.isEmpty()) complete(actions.zip(byCount[actions.size]).toMap()) else complete(saved)
-
-    // Keep valid saved positions ahead of defaults when upgrading or repairing a partial layout.
-    fun complete(saved: Map<NaviAction, Int>): Map<NaviAction, Int> {
-        val result = mutableMapOf<NaviAction, Int>()
-        for (action in allMenuActions) {
-            val slot = saved[action] ?: continue
+    fun layout(actions: List<MenuItem>, saved: Map<MenuItem, Int>): Map<MenuItem, Int> {
+        val preferred = if (saved.isEmpty()) actions.zip(byCount[actions.size]).toMap() else saved
+        val result = mutableMapOf<MenuItem, Int>()
+        // Reserve visible choices first. Keep hidden actions' positions when there is room.
+        val candidates = (actions + allMenuActions).distinct()
+        for (action in candidates) {
+            val slot = preferred[action] ?: continue
             if (slot in slots && slot !in result.values) result[action] = slot
         }
-        for (action in allMenuActions) if (action !in result) {
-            result[action] = defaults[action]?.takeUnless { it in result.values }
-                ?: slots.first { it !in result.values }
+        for (action in candidates) if (action !in result) {
+            if (result.size == slots.size && action !in actions) break
+            val slot = defaults[action]?.takeUnless { it in result.values }
+                ?: slots.firstOrNull { it !in result.values }
+                ?: result.keys.lastOrNull { it !in actions }?.let { result.remove(it) }
+                ?: break
+            result[action] = slot
         }
         return result
     }
 
-    fun move(layout: Map<NaviAction, Int>, action: NaviAction, to: Int): Map<NaviAction, Int> {
+    fun move(layout: Map<MenuItem, Int>, action: MenuItem, to: Int): Map<MenuItem, Int> {
         val from = layout.getValue(action)
         val occupant = layout.entries.find { it.value == to }?.key
         return layout.toMutableMap().apply {

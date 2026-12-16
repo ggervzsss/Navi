@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -128,6 +129,61 @@ class SetupTest {
             rule.waitUntil(10_000) { runBlocking { repo.settings.first() }.menuLayout.isEmpty() }
         } finally {
             runBlocking { repo.setMenu(original.menuActions, original.menuLayout) }
+        }
+    }
+
+    @Test fun shortcutDraftCanBeMovedSavedCancelledAndRemovedIndependently() {
+        val app = rule.activity.application as NaviApp
+        val repo = app.settings
+        val original = runBlocking { repo.settings.first() }
+        val target = app.launcher.list().first { it.packageName == "com.android.settings" }
+        val checkbox = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)
+        fun shortcuts() = rule.onNodeWithText("App shortcuts").performScrollTo().performClick()
+        fun done() = rule.onNodeWithContentDescription("Back to menu").performClick()
+        fun remove() = rule.onNodeWithContentDescription("Remove ${target.label}").performClick()
+        try {
+            runBlocking {
+                repo.setMenu(allMenuActions, emptyMap())
+                repo.editApps { listOf(target) }
+            }
+            openMenuEditor()
+            spot("Empty spot, Near middle").assertExists()
+            shortcuts()
+            rule.onNodeWithText("Search installed apps").performTextInput(target.packageName)
+            val match = checkbox and hasText(target.label)
+            awaitNode(match)
+            rule.onNode(match).assertIsOff().performClick()
+            rule.onNodeWithText("Shortcuts · 1 of 1").assertExists()
+            rule.onNodeWithText("Menu full.", substring = true).assertExists()
+            done()
+            spot("${target.label}, Near middle").performClick()
+            spot("Media volume, Middle").performClick()
+            rule.activityRule.scenario.recreate()
+            spot("${target.label}, Middle").assertExists()
+            save()
+            awaitNode(hasText("11 actions · 1 app"))
+            rule.activityRule.scenario.recreate()
+            openMenuEditor()
+            spot("${target.label}, Middle").assertExists()
+            shortcuts()
+            remove()
+            done()
+            rule.onNodeWithText("Cancel").performClick()
+            openMenuEditor()
+            spot("${target.label}, Middle").assertExists()
+            shortcuts()
+            remove()
+            done()
+            save()
+            awaitNode(hasText("11 of 11 shown"))
+            val saved = runBlocking { repo.settings.first() }
+            assertEquals(allMenuActions, saved.menuActions)
+            assertEquals(listOf(target), saved.apps)
+        } finally {
+            runBlocking {
+                repo.setMenu(original.menuActions, original.menuLayout)
+                repo.editApps { original.apps }
+            }
         }
     }
 

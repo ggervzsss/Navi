@@ -1,5 +1,6 @@
 package dev.navi.setup
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
@@ -36,7 +37,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import dev.navi.R
 import dev.navi.actions.NaviAction
+import dev.navi.actions.MenuItem
+import dev.navi.actions.AppShortcut
+import dev.navi.actions.AppLauncher
 import dev.navi.actions.allMenuActions
 import dev.navi.overlay.MenuSlots
 import dev.navi.overlay.ParticleGlass
@@ -45,18 +50,33 @@ import dev.navi.overlay.ParticleGlass
  * One page for the whole menu: which actions it shows and where each one sits. The board previews the
  * menu as the choices change. Nothing is saved until Save. System Back cancels.
  */
-@Composable internal fun MenuEditorPage(shown: List<NaviAction>, saved: Map<NaviAction, Int>, right: Boolean,
-    dismiss: () -> Unit, save: (List<NaviAction>, Map<NaviAction, Int>) -> Unit) {
+@Composable internal fun MenuEditorPage(shown: List<MenuItem>, saved: Map<MenuItem, Int>, right: Boolean, launcher: AppLauncher,
+    dismiss: () -> Unit, save: (List<MenuItem>, Map<MenuItem, Int>) -> Unit) {
     var actions by rememberSaveable { mutableStateOf(shown) }
     var draft by rememberSaveable { mutableStateOf(saved) }
-    var selected by rememberSaveable { mutableStateOf<NaviAction?>(null) }
+    var selected by rememberSaveable { mutableStateOf<MenuItem?>(null) }
     val layout = remember(actions, draft) { MenuSlots.layout(actions, draft) }
-    fun move(action: NaviAction, to: Int) {
+    fun move(action: MenuItem, to: Int) {
         if (layout[action] != to) draft = MenuSlots.move(layout, action, to)
         selected = null
     }
+    val scroll = rememberScrollState()
+    val shortcuts = actions.filterIsInstance<AppShortcut>()
+    val remaining = MenuSlots.slots.size - actions.size
+    var picking by rememberSaveable { mutableStateOf(false) }
+    if (picking) {
+        BackHandler { picking = false }
+        AppPicker(shortcuts, launcher, onDone = { picking = false }, shortcutLimit = shortcuts.size + remaining,
+            toggle = { app, add ->
+                if (!add) actions = actions.filterNot { it is AppShortcut && it.id == app.id }
+                else if (actions.size < MenuSlots.slots.size && actions.none { it is AppShortcut && it.id == app.id }) {
+                    actions = actions + app
+                }
+            })
+        return
+    }
     fun include(action: NaviAction, value: Boolean) {
-        actions = allMenuActions.filter { if (it == action) value else it in actions }
+        actions = allMenuActions.filter { if (it == action) value else it in actions } + shortcuts
         if (!value && selected == action) selected = null
     }
 
@@ -70,13 +90,13 @@ import dev.navi.overlay.ParticleGlass
                         style = MaterialTheme.typography.titleLarge)
                     TextButton(enabled = actions.isNotEmpty(), onClick = { save(actions, draft) }) { Text("Save") }
                 }
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = PageEdge)
+                Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = PageEdge)
                     .padding(top = 8.dp, bottom = 32.dp)) {
                     Group {
                         // The physical dock edge stays the same in RTL languages.
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                SlotBoard(actions, layout, selected, right, select = { selected = it }, move = ::move)
+                                SlotBoard(actions, layout, selected, right, launcher, select = { selected = it }, move = ::move)
                             }
                         }
                         RowDivider()
@@ -97,18 +117,37 @@ import dev.navi.overlay.ParticleGlass
                         }
                     }
 
+                    Spacer(Modifier.height(16.dp))
+                    Group {
+                        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { selected = null; picking = true }
+                            .padding(horizontal = GroupInset, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Icon(painterResource(R.drawable.apps), null, Modifier.size(24.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("App shortcuts", style = MaterialTheme.typography.bodyLarge)
+                                val hint = when (remaining) {
+                                    0 -> "Menu full. Remove a shortcut or uncheck an action to free a spot."
+                                    1 -> "Launch apps directly · 1 spot left"
+                                    else -> "Launch apps directly · $remaining spots left"
+                                }
+                                Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(painterResource(R.drawable.forward), null, Modifier.size(18.dp))
+                        }
+                    }
                     SectionHeading("Actions", top = 20.dp)
                     Group {
                         for ((index, action) in allMenuActions.withIndex()) {
                             if (index > 0) RowDivider()
                             val checked = action in actions
-                            val tone = if (checked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                            Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = { include(action, it) })
+                            val enabled = checked || remaining > 0
+                            val tone = if (!enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = .38f) else if (checked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = { include(action, it) })
                                 .heightIn(min = 56.dp).padding(horizontal = GroupInset, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 Icon(painterResource(action.icon), null, Modifier.size(24.dp), tint = tone)
                                 Text(action.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = tone)
-                                Checkbox(checked, onCheckedChange = null)
+                                Checkbox(checked, onCheckedChange = null, enabled = enabled)
                             }
                         }
                     }
@@ -118,8 +157,8 @@ import dev.navi.overlay.ParticleGlass
     }
 }
 
-@Composable private fun SlotBoard(actions: List<NaviAction>, layout: Map<NaviAction, Int>, selected: NaviAction?,
-    right: Boolean, select: (NaviAction?) -> Unit, move: (NaviAction, Int) -> Unit) {
+@Composable private fun SlotBoard(actions: List<MenuItem>, layout: Map<MenuItem, Int>, selected: MenuItem?,
+    right: Boolean, launcher: AppLauncher, select: (MenuItem?) -> Unit, move: (MenuItem, Int) -> Unit) {
     val density = LocalDensity.current
     val hubArt = remember { ParticleGlass() }
     val targetRadius = 26.dp
@@ -127,7 +166,7 @@ import dev.navi.overlay.ParticleGlass
     val verticalReach = MenuSlots.spots.maxOf { it.down }
     val boardWidth = inwardReach.dp + targetRadius * 2
     val boardHeight = verticalReach.dp * 2 + targetRadius * 2
-    var dragging by remember { mutableStateOf<NaviAction?>(null) }
+    var dragging by remember { mutableStateOf<MenuItem?>(null) }
     var delta by remember { mutableStateOf(Offset.Zero) }
     val palette = MaterialTheme.colorScheme
     // The same glass as the floating menu, so the editor previews what the menu shows.
@@ -153,7 +192,7 @@ import dev.navi.overlay.ParticleGlass
                 val radius = targetRadius.toPx()
                 val gap = 5.dp.toPx()
                 val hub = Offset(hubX.toPx() + radius, verticalReach.dp.toPx() + radius)
-                fun center(action: NaviAction) = origins.getValue(layout.getValue(action)) + Offset(radius, radius) +
+                fun center(action: MenuItem) = origins.getValue(layout.getValue(action)) + Offset(radius, radius) +
                     if (action == dragging) delta else Offset.Zero
                 val moving = dragging ?: selected
                 // No trace shows through a control's glass or an empty spot's ring.
@@ -229,7 +268,8 @@ import dev.navi.overlay.ParticleGlass
                     .clickable(enabled = action != null || selected != null, role = Role.Button) {
                         if (selected != null) move(selected, slot) else select(action)
                     }, contentAlignment = Alignment.Center) {
-                    if (action != null) Icon(painterResource(action.icon), null, Modifier.size(24.dp),
+                    if (action is AppShortcut) AppIcon(action, launcher, 32.dp)
+                    else if (action is NaviAction) Icon(painterResource(action.icon), null, Modifier.size(24.dp),
                         tint = if (active) Color(0xFF222222) else palette.onSurface)
                     else Box(Modifier.size(if (destination) 30.dp else 18.dp)
                         .border(if (destination) 2.dp else 1.dp,

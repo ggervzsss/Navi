@@ -18,7 +18,6 @@ import dev.navi.actions.*
 import dev.navi.overlay.MenuSlots
 import dev.navi.overlay.NavigationAccessibilityService
 import dev.navi.setup.SetupActivity
-import dev.navi.preferences.AppShortcut
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -68,7 +67,10 @@ class ControlsDeviceTest {
             nodes.add(root)
             while (nodes.isNotEmpty()) {
                 val item = nodes.removeFirst()
-                if (item.text?.toString() == label || item.contentDescription?.toString() == label) return item
+                // The release can stay active alongside the test build on a review phone.
+                if (item.text?.toString() == label || item.contentDescription?.toString() == label) {
+                    if (label != "Navi button" || item.packageName == app.packageName) return item
+                }
                 for (i in 0 until item.childCount) item.getChild(i)?.let(nodes::addLast)
             }
         }
@@ -181,7 +183,7 @@ class ControlsDeviceTest {
                 node("Close") == null && node("Navi button")?.isAccessibilityFocused == true
             }
         } finally {
-            runBlocking { app.settings.move(initial.position); app.settings.show(initial.showButton); app.settings.setMenuActions(initial.menuActions) }
+            runBlocking { app.settings.move(initial.position); app.settings.show(initial.showButton); app.settings.setMenu(initial.menuActions, initial.menuLayout) }
             setServices(original)
         }
     }
@@ -376,13 +378,67 @@ class ControlsDeviceTest {
             }
         } finally {
             runBlocking {
-                app.settings.setMenuActions(initial.menuActions)
-                app.settings.setMenuLayout(initial.menuLayout)
+                app.settings.setMenu(initial.menuActions, initial.menuLayout)
                 initial.gestures.forEach { (gesture, action) -> app.settings.assign(gesture, action) }
                 app.settings.move(initial.position)
                 app.settings.show(initial.showButton)
             }
             setServices(savedServices)
+        }
+    }
+
+    @Test fun directShortcutsLaunchAndDismissWithoutOpeningThePanel() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(testDeviceAllowed && (args.getString("naviEmulator") == "true" ||
+            args.getString("naviPhoneReview") == "true"))
+        automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        val original = shell("settings get secure enabled_accessibility_services")
+        val enabled = original.takeUnless { it == "null" }.orEmpty().split(':').filter { it.isNotBlank() }
+        val initial = runBlocking { app.settings.settings.first() }
+        val settings = app.launcher.list().first { it.packageName == "com.android.settings" }
+        val missing = AppShortcut("dev.navi.missing", "dev.navi.missing.Main", "Removed app")
+        fun openSetup() {
+            shell("am start -W --activity-clear-top -n $setup")
+            see("Floating button")
+        }
+        fun expectDestination(pkg: String) = waitUntil("Expected $pkg with the menu dismissed") {
+            node("Close") == null && node("All controls") == null &&
+                automation.rootInActiveWindow?.packageName == pkg
+        }
+        try {
+            if (service in enabled) {
+                setServices(enabled.filterNot { it == service }.joinToString(":"))
+                waitUntil("Navi service did not disconnect") { !app.serviceConnected.value }
+            }
+            runBlocking {
+                app.settings.acceptDisclosure()
+                app.settings.show(true)
+                app.settings.move(initial.position.copy(tucked = false))
+                app.settings.assign(Gesture.Hold, NaviAction.OpenMenu)
+                app.settings.setMenu(listOf(NaviAction.Apps, NaviAction.Screenshot, missing, settings), emptyMap())
+            }
+            setServices((enabled + service).distinct().joinToString(":"))
+            openSetup()
+            menu()
+            click(missing.label)
+            expectDestination(app.packageName)
+            menu()
+            click(settings.label)
+            expectDestination(settings.packageName)
+            openSetup()
+            slideFromButton(settings.label)
+            expectDestination(settings.packageName)
+        } finally {
+            setServices(original)
+            runBlocking {
+                app.settings.setMenu(initial.menuActions, initial.menuLayout)
+                app.settings.assign(Gesture.Hold, initial.gestures.getValue(Gesture.Hold))
+                app.settings.move(initial.position)
+                app.settings.show(initial.showButton)
+            }
         }
     }
 
@@ -478,7 +534,7 @@ class ControlsDeviceTest {
             shell("settings put system screen_brightness $oldValue")
             shell("settings put system screen_brightness_mode $oldMode")
             shell("appops set ${app.packageName} WRITE_SETTINGS $oldPermission")
-            runBlocking { app.settings.setMenuActions(initial.menuActions); app.settings.editApps { initial.apps }; app.settings.move(initial.position); app.settings.show(initial.showButton) }
+            runBlocking { app.settings.setMenu(initial.menuActions, initial.menuLayout); app.settings.editApps { initial.apps }; app.settings.move(initial.position); app.settings.show(initial.showButton) }
             setServices(savedServices)
         }
     }

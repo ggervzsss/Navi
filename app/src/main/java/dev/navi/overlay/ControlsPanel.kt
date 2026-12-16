@@ -35,7 +35,7 @@ import dev.navi.actions.DisplayBrightness
 import dev.navi.actions.Level
 import dev.navi.actions.LevelControl
 import dev.navi.actions.MediaVolume
-import dev.navi.preferences.AppShortcut
+import dev.navi.actions.AppShortcut
 import dev.navi.setup.SetupActivity
 
 internal enum class ControlPage(val title: String, val icon: Int) {

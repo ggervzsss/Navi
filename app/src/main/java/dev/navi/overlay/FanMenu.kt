@@ -29,6 +29,10 @@ import dev.navi.actions.Level
 import dev.navi.actions.LevelControl
 import dev.navi.actions.MediaVolume
 import dev.navi.actions.NaviAction
+import dev.navi.actions.AppLauncher
+import dev.navi.actions.AppShortcut
+import dev.navi.actions.MenuItem
+import kotlinx.coroutines.*
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -40,8 +44,8 @@ private const val SCRUB_ALPHA = .28f
 /** The button keeps the original pointer stream. Taps and accessibility clicks use the same targets. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility") // Created by the overlay controller with a live anchor.
 internal class FanMenu(
-    context: Context, private val anchor: NaviButton, private val right: Boolean, actions: List<NaviAction>, positions: Map<NaviAction, Int>,
-    private val choose: (NaviAction) -> Unit, private val close: () -> Unit
+    context: Context, private val anchor: NaviButton, private val right: Boolean, actions: List<MenuItem>, positions: Map<MenuItem, Int>,
+    private val launcher: AppLauncher, private val choose: (MenuItem) -> Unit, private val close: () -> Unit
 ) : FrameLayout(context) {
     var positions = positions
         set(value) {
@@ -54,17 +58,17 @@ internal class FanMenu(
     private var positionsDirty = true
     private var lastAnchorX = 0
     private var lastAnchorY = 0
-    private var fittedPositions = emptyMap<NaviAction, MenuPoint>()
+    private var fittedPositions = emptyMap<MenuItem, MenuPoint>()
     private val density = resources.displayMetrics.density
     private val diameter = context.dp(52)
     private val traceGap = 5f * density
     private val hubRadius get() = hub.width * 24f / 56f
     private val origin = IntArray(2)
     private val anchorOrigin = IntArray(2)
-    private val targets = mutableMapOf<NaviAction, ImageButton>()
-    private val discs = mutableMapOf<NaviAction, GlassDisc>()
-    private val glows = mutableMapOf<NaviAction, ValueAnimator>()
-    private var selected: NaviAction? = null
+    private val targets = mutableMapOf<MenuItem, ImageButton>()
+    private val discs = mutableMapOf<MenuItem, GlassDisc>()
+    private val glows = mutableMapOf<MenuItem, ValueAnimator>()
+    private var selected: MenuItem? = null
     private val glass = ParticleGlass()
     private val hub = object : View(context) {
         override fun onAttachedToWindow() {
@@ -83,12 +87,14 @@ internal class FanMenu(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private var scrim = 1f
     private var scrimFade: ValueAnimator? = null
-    private val traces = mutableMapOf<NaviAction, Shader>()
+    private val traces = mutableMapOf<MenuItem, Shader>()
     private val glassShape = Path()
     private var following: ValueAnimator? = null
     private var pendingEnter: Boolean? = null
 
-    private val levels: Map<NaviAction, LevelControl> = mapOf(
+    private val iconLoads = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val iconSize = context.dp(32)
+    private val levels: Map<MenuItem, LevelControl> = mapOf(
         NaviAction.Volume to MediaVolume(context), NaviAction.Brightness to DisplayBrightness(context).level)
     private class Scrub(val action: NaviAction, val control: LevelControl, val start: Level, val startY: Float,
         val axisX: Float, val slider: LevelSlider) {
@@ -135,10 +141,11 @@ internal class FanMenu(
         setActions(actions)
     }
 
-    fun setActions(actions: List<NaviAction>) {
+    fun setActions(actions: List<MenuItem>) {
         positionsDirty = true
         highlight(null)
         endScrub()
+        iconLoads.coroutineContext.cancelChildren()
         targets.values.forEach { removeView(it) }
         targets.clear()
         discs.clear()
@@ -147,8 +154,22 @@ internal class FanMenu(
             val target = ImageButton(context).apply {
                 contentDescription = action.label
                 tooltipText = action.label
-                setImageResource(action.icon)
-                imageTintList = ColorStateList.valueOf(Glass.INK)
+                when (action) {
+                    is NaviAction -> {
+                        setImageResource(action.icon)
+                        imageTintList = ColorStateList.valueOf(Glass.INK)
+                    }
+                    is AppShortcut -> {
+                        val cached = launcher.cachedIcon(action, iconSize)
+                        if (cached != null) setImageBitmap(cached) else {
+                            setImageResource(R.drawable.apps)
+                            iconLoads.launch {
+                                val icon = withContext(Dispatchers.IO) { launcher.icon(action, iconSize) }
+                                if (icon != null) setImageBitmap(icon)
+                            }
+                        }
+                    }
+                }
                 background = disc
                 isFocusable = true
                 setOnClickListener { choose(action) }
@@ -229,7 +250,7 @@ internal class FanMenu(
         }
     }
 
-    private fun fitPositions(ax: Int, ay: Int): Map<NaviAction, MenuPoint> {
+    private fun fitPositions(ax: Int, ay: Int): Map<MenuItem, MenuPoint> {
         val layout = MenuSlots.layout(targets.keys.toList(), positions).filterKeys { it in targets }
         val fitted = fitMenuSlots(layout.values.toList(), MenuPoint(ax, ay), right, width, height, diameter / 2, context.dp(60))
         return layout.mapNotNull { (action, slot) -> fitted[slot]?.let { action to it } }.toMap()
@@ -388,7 +409,7 @@ internal class FanMenu(
         highlight(next, held = true)
     }
 
-    private fun highlight(next: NaviAction?, held: Boolean = false) {
+    private fun highlight(next: MenuItem?, held: Boolean = false) {
         if (selected == next) return
         removeCallbacks(dwell)
         selected?.let { glow(it, 0f) }
@@ -402,13 +423,13 @@ internal class FanMenu(
         if (held && next != null && levels[next]?.read()?.let { !it.fixed && it.max > it.min } == true) postDelayed(dwell, DWELL_MS)
     }
 
-    private fun glow(action: NaviAction, to: Float) {
+    private fun glow(action: MenuItem, to: Float) {
         val disc = discs[action] ?: return
         val view = targets[action] ?: return
         glows.remove(action)?.cancel()
         fun show(amount: Float) {
             disc.active = amount
-            view.imageTintList = ColorStateList.valueOf(blend(Glass.INK, Glass.INK_ON_SILVER, amount))
+            if (action is NaviAction) view.imageTintList = ColorStateList.valueOf(blend(Glass.INK, Glass.INK_ON_SILVER, amount))
             view.scaleX = 1f + .12f * amount
             view.scaleY = 1f + .12f * amount
             invalidate()
@@ -431,7 +452,7 @@ internal class FanMenu(
         if (action == NaviAction.Brightness) "${level.percent}%" else level.value.toString()
 
     private fun beginScrub() {
-        val action = selected ?: return
+        val action = selected as? NaviAction ?: return
         val control = levels[action] ?: return
         val level = control.read()?.takeUnless { it.fixed || it.max <= it.min } ?: return
         val center = fittedPositions[action] ?: return
@@ -517,6 +538,7 @@ internal class FanMenu(
     }
 
     override fun onDetachedFromWindow() {
+        iconLoads.cancel()
         removeCallbacks(dwell)
         scrimFade?.cancel()
         following?.cancel()

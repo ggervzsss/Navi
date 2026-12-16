@@ -6,12 +6,12 @@ import dev.navi.accessEnabled
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.navi.NaviApp
+import dev.navi.actions.MenuItem
 import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
 import dev.navi.preferences.UserSettings
-import dev.navi.preferences.AppShortcut
+import dev.navi.actions.AppShortcut
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -29,21 +29,7 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
         SetupState(settings, access.first, connected, visible && app.usableButton(), diagnostic, access.second)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SetupState())
 
-    private val listed = MutableStateFlow<List<AppShortcut>?>(null)
-    val launchable = listed.asStateFlow()
     val launcher get() = app.launcher
-
-    private var listing: Job? = null
-    fun refreshApps() {
-        listing?.cancel()
-        listing = viewModelScope.launch { listed.value = withContext(Dispatchers.IO) { launcher.list() } }
-    }
-
-    fun releaseApps() {
-        listing?.cancel()
-        listed.value = null
-        launcher.clearIcons()
-    }
 
     fun toggle(shortcut: AppShortcut, add: Boolean) {
         viewModelScope.launch {
@@ -69,7 +55,7 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
     }
     fun retry() { app.retryOverlay.tryEmit(Unit) }
     suspend fun consent() = app.settings.acceptDisclosure()
-    fun setMenu(actions: List<NaviAction>, layout: Map<NaviAction, Int>) {
+    fun setMenu(actions: List<MenuItem>, layout: Map<MenuItem, Int>) {
         viewModelScope.launch { app.settings.setMenu(actions, layout) }
     }
     fun assign(gesture: Gesture, action: NaviAction) { viewModelScope.launch { app.settings.assign(gesture, action) } }

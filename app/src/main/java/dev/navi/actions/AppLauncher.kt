@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.core.graphics.drawable.toBitmap
-import dev.navi.preferences.AppShortcut
 import java.text.Collator
 
 /** Lists, draws and launches the apps a user can choose. Icons are rendered once per size and shared by setup and the overlay. */
@@ -51,20 +50,20 @@ class AppLauncher(private val context: Context) {
 
     /** Re-query the launcher category. An explicit intent on its own could resolve a non-launcher activity. */
     @Suppress("DEPRECATION")
-    fun launch(app: AppShortcut): String? {
+    fun launch(app: AppShortcut, editor: String = "Choose apps"): String? {
         val query = launcher().setPackage(app.packageName)
         return try {
             val target = pm.queryIntentActivities(query, 0).any {
                 it.activityInfo.name == app.activityName && it.activityInfo.exported && it.activityInfo.enabled
             }
-            if (!target) return "${app.label} is no longer available. Choose apps to remove or replace it."
+            if (!target) return "${app.label} is no longer available. $editor to remove or replace it."
             context.startActivity(launcher().setComponent(ComponentName(app.packageName, app.activityName))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
             null
         } catch (_: android.content.ActivityNotFoundException) {
-            "${app.label} is unavailable. Choose apps to update this shortcut."
+            "${app.label} is unavailable. $editor to update this shortcut."
         } catch (_: SecurityException) {
-            "Android blocked this shortcut. Choose apps to pick another one."
+            "Android blocked this shortcut. $editor to pick another one."
         }
     }
 }

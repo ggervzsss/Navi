@@ -33,13 +33,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.navi.R
 import dev.navi.ButtonState
 import androidx.compose.ui.res.stringResource
+import dev.navi.actions.AppLauncher
+import dev.navi.actions.AppShortcut
+import dev.navi.actions.MenuItem
 import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
 import dev.navi.actions.allMenuActions
 import dev.navi.actions.defaultGestures
 import dev.navi.overlay.NaviButton
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<NaviAction>, Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onTheme: (Boolean) -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<MenuItem>, Map<MenuItem, Int>) -> Unit, launcher: AppLauncher, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onTheme: (Boolean) -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
     var editingMenu by rememberSaveable { mutableStateOf(false) }
     val gestures = state.settings?.gestures ?: defaultGestures
@@ -49,7 +52,7 @@ import dev.navi.overlay.NaviButton
     val settings = state.settings
     if (editingMenu && settings != null) {
         BackHandler { editingMenu = false }
-        MenuEditorPage(settings.menuActions, settings.menuLayout, settings.position.right,
+        MenuEditorPage(settings.menuActions, settings.menuLayout, settings.position.right, launcher,
             dismiss = { editingMenu = false }, save = { actions, layout -> onMenu(actions, layout); editingMenu = false })
         return
     }
@@ -82,11 +85,14 @@ import dev.navi.overlay.NaviButton
                 SectionHeading("Menu")
                 Group {
                     val menuCount = settings?.menuActions?.size ?: allMenuActions.size
-                    SettingRow("Customize menu", "$menuCount of ${allMenuActions.size} shown", R.drawable.control_center,
+                    val shortcuts = settings?.menuActions?.count { it is AppShortcut } ?: 0
+                    val summary = if (shortcuts == 0) "$menuCount of ${allMenuActions.size} shown"
+                        else "${menuCount - shortcuts} actions · $shortcuts ${if (shortcuts == 1) "app" else "apps"}"
+                    SettingRow("Customize menu", summary, R.drawable.control_center,
                         enabled = settings != null) { editingMenu = true }
                     RowDivider()
                     val count = settings?.apps?.size ?: 0
-                    SettingRow("Choose apps", if (count == 0) "None" else "$count chosen", R.drawable.apps, onClick = onChooseApps)
+                    SettingRow("Choose apps", if (count == 0) "Apps panel" else "$count in Apps panel", R.drawable.apps, onClick = onChooseApps)
                 }
 
                 SectionHeading("Accessibility")

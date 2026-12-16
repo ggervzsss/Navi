@@ -11,10 +11,11 @@ import android.graphics.Point
 import android.os.Build
 import dev.navi.actions.allMenuActions
 import dev.navi.actions.NaviAction
+import dev.navi.actions.MenuItem
 import dev.navi.actions.AppLauncher
 import dev.navi.actions.systemActions
 import dev.navi.preferences.UserSettings
-import dev.navi.preferences.AppShortcut
+import dev.navi.actions.AppShortcut
 import android.view.*
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -48,8 +49,8 @@ internal class OverlayController(
     private val attachmentReach = context.dp(24)
     private var button: NaviButton? = null
     private var fan: FanMenu? = null
-    private var menuLayout = emptyMap<NaviAction, Int>()
-    private var menuActions = allMenuActions
+    private var menuLayout = emptyMap<MenuItem, Int>()
+    private var menuActions: List<MenuItem> = allMenuActions
     private var panel: ControlsPanel? = null
     private var apps: List<AppShortcut> = emptyList()
     private var position = Position()
@@ -259,11 +260,17 @@ internal class OverlayController(
         bindBack(menu)
     }
 
-    private fun newFan(anchor: NaviButton) = FanMenu(context.withAppTheme(), anchor, position.right, menuActions, menuLayout, ::selectAction) {
+    private fun newFan(anchor: NaviButton) = FanMenu(context.withAppTheme(), anchor, position.right, menuActions, menuLayout, launcher, ::selectAction) {
         dismissMenu(true, animate = true)
     }
 
-    private fun selectAction(action: NaviAction) {
+    private fun selectAction(action: MenuItem) {
+        if (action is AppShortcut) {
+            dismissMenu(false)
+            launcher.launch(action, "Customize menu")?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+            return
+        }
+        if (action !is NaviAction) return
         if (action == NaviAction.Back && fan != null) {
             // Back goes to whichever window has input focus, so it waits until the menu has given focus up.
             val anchor = button

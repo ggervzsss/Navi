@@ -25,20 +25,32 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.navi.R
 import dev.navi.actions.AppLauncher
-import dev.navi.preferences.AppShortcut
+import dev.navi.actions.AppShortcut
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
-/**
- * Choose which installed apps the floating menu's Apps control shows, and in what order. The chosen
- * apps lead the page as a reorderable list. Every launchable app follows as an icon grid: tap to add or remove.
- */
+/** The Apps panel saves immediately. Direct shortcuts belong to the menu editor's draft. */
 @Composable internal fun AppPicker(
-    saved: List<AppShortcut>, available: List<AppShortcut>?, launcher: AppLauncher, onDone: () -> Unit,
-    toggle: (AppShortcut, Boolean) -> Unit, reorder: (String, Int) -> Unit
+    saved: List<AppShortcut>, launcher: AppLauncher, onDone: () -> Unit,
+    toggle: (AppShortcut, Boolean) -> Unit, reorder: ((String, Int) -> Unit)? = null,
+    shortcutLimit: Int? = null
 ) {
+    val direct = shortcutLimit != null
+    val full = shortcutLimit != null && saved.size >= shortcutLimit
+    val scope = rememberCoroutineScope()
+    var available by remember { mutableStateOf<List<AppShortcut>?>(null) }
+    LifecycleResumeEffect(launcher) {
+        val listing = scope.launch { available = withContext(Dispatchers.IO) { launcher.list() } }
+        onPauseOrDispose {
+            listing.cancel()
+            available = null
+            launcher.clearIcons()
+        }
+    }
     var query by rememberSaveable { mutableStateOf("") }
     val selected = remember(saved) { saved.map { it.id }.toSet() }
     val installed = remember(available) { available?.associateBy { it.id } }
@@ -53,14 +65,16 @@ import kotlinx.coroutines.withContext
                     Column {
                         // The back arrow hangs into the margin so its glyph sits on the page edge.
                         Row(Modifier.offset(x = (-12).dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ToolButton(R.drawable.back, "Back to setup", true, onDone)
-                            Text("Choose apps", style = MaterialTheme.typography.headlineSmall,
+                            ToolButton(R.drawable.back, if (direct) "Back to menu" else "Back to setup", true, onDone)
+                            Text(if (direct) "App shortcuts" else "Choose apps", style = MaterialTheme.typography.headlineSmall,
                                 modifier = Modifier.semantics { heading() })
                         }
-                        Text("Chosen apps appear as icons when you open Apps from the floating menu. Tap one there to launch it.",
+                        Text(if (direct) "Tap an app to add it directly to the floating menu. Return to Customize menu to arrange and save your shortcuts."
+                            else "These apps appear in the Apps panel. To launch an app directly, add it in Customize menu.",
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp))
-                        SectionHeading(if (saved.isEmpty()) "In your menu" else "In your menu · ${saved.size}", top = 20.dp)
+                        SectionHeading(if (direct) "Shortcuts · ${saved.size} of $shortcutLimit"
+                            else if (saved.isEmpty()) "Apps panel" else "Apps panel · ${saved.size}", top = 20.dp)
                     }
                 }
                 item(key = "chosen", span = { GridItemSpan(maxLineSpan) }) {
@@ -80,8 +94,10 @@ import kotlinx.coroutines.withContext
                                     if (missing) Text("Unavailable", style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.error)
                                 }
-                                ToolButton(R.drawable.up, "Move ${app.label} up", index > 0) { reorder(app.id, -1) }
-                                ToolButton(R.drawable.down, "Move ${app.label} down", index < saved.lastIndex) { reorder(app.id, 1) }
+                                if (reorder != null) {
+                                    ToolButton(R.drawable.up, "Move ${app.label} up", index > 0) { reorder(app.id, -1) }
+                                    ToolButton(R.drawable.down, "Move ${app.label} down", index < saved.lastIndex) { reorder(app.id, 1) }
+                                }
                                 ToolButton(R.drawable.remove, "Remove ${app.label}", true) { toggle(app, false) }
                             }
                         }
@@ -89,6 +105,9 @@ import kotlinx.coroutines.withContext
                 }
                 item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
                     Column {
+                        if (full) Text("Menu full. Remove a shortcut or uncheck an action in Customize menu.",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite })
                         SectionHeading("All apps")
                         OutlinedTextField(query, { query = it }, label = { Text("Search installed apps") }, singleLine = true,
                             shape = MaterialTheme.shapes.small,
@@ -102,8 +121,9 @@ import kotlinx.coroutines.withContext
                 }
                 items(matches, key = { "app/${it.id}" }) { app ->
                     val chosen = app.id in selected
-                    Column(Modifier.clip(MaterialTheme.shapes.medium)
-                        .toggleable(chosen, role = Role.Checkbox) { toggle(app, it) }
+                    val enabled = chosen || !full
+                    Column(Modifier.clip(MaterialTheme.shapes.medium).alpha(if (enabled) 1f else .38f)
+                        .toggleable(chosen, enabled = enabled, role = Role.Checkbox) { toggle(app, it) }
                         .padding(vertical = 10.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box {
                             AppIcon(app, launcher, 52.dp)
@@ -124,7 +144,7 @@ import kotlinx.coroutines.withContext
 }
 
 /** An app's launcher icon, drawn off the main thread once and then cached with the overlay's icons. */
-@Composable private fun AppIcon(app: AppShortcut, launcher: AppLauncher, size: Dp, modifier: Modifier = Modifier) {
+@Composable internal fun AppIcon(app: AppShortcut, launcher: AppLauncher, size: Dp, modifier: Modifier = Modifier) {
     val px = with(LocalDensity.current) { size.roundToPx() }
     // Scoped to the app, so a row that now shows another app (after a reorder) never keeps the old icon.
     val bitmap by key(app.id, px) {

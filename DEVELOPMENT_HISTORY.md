@@ -412,3 +412,27 @@ Testing uncovered a crash when the Apps panel tried to load an uncached shortcut
 On the Infinix HOT 70 X6895 running Android 16 with gesture navigation, both themes reopened with matching splash screens. Dragging, tucking, restoring, slider dimming, menu dismissal and Back navigation passed. The signed release updated in place and retained the saved menu and eight shortcuts. Opening, closing and reopening Apps displayed both rows of icons without a crash. The installed APK matched the signed build by SHA-256. Navi Debug and its test package were removed, and the release service and button were left active.
 
 All 51 unit tests passed. Six setup tests and three glass rendering tests passed on both the Infinix and an Android 16 emulator. After initial emulator startup timeouts, all three controls tests passed with no skips, including rotation, unavailable shortcut removal, brightness permission handling and TalkBack focus. Lint reported zero errors and 12 warnings. Theme persistence on Android 10 and 11 and TalkBack on the physical phone remain unverified.
+
+## Direct app shortcuts in the floating menu
+
+Signed release verified 2026-12-16 23:41 Asia/Manila (UTC+08:00).
+
+### Development prompts
+
+> Let's now proceed with the next implementation. I would like to enhance the App Options feature by introducing a way to instantly launch selected apps directly from the floating options menu.
+>
+> The idea is to allow users to add their favorite apps to the floating options menu so they can access and launch them immediately without having to navigate through the existing Favorite Apps panel or perform additional interactions.
+>
+> These app shortcuts should be integrated into the existing floating options alongside the other available actions. Users should be able to choose which apps to include, and they should only appear in the floating options menu if explicitly added by the user.
+
+> Try testing on my Infinix Hot 70 now, see the changes, and update the release app if all things go well.
+
+### Implementation and verification
+
+**Customize menu → App shortcuts** lets users search installed apps and add their icons alongside built-in actions. Only explicitly selected shortcuts appear in the floating menu. The Apps panel keeps its own list. Users can move and swap shortcuts on the preview board, then save or cancel the changes. Actions and shortcuts share 12 spots. Tapping an app or sliding to it and lifting closes the menu and launches the app directly.
+
+All 56 unit tests passed. Debug lint reported zero errors and 12 existing warnings. After Android 16 emulator timeouts interrupted the broader controls suite, the shortcut checks were separated into a standalone device test. On both the Infinix X670 running Android 13 and the Infinix HOT 70 X6895 running Android 16, all seven setup tests, three glass rendering tests and the shortcut test passed without skips. An unavailable shortcut dismissed the menu and left the current app open. Rotation and TalkBack remain unverified for this change.
+
+On the HOT 70 with gesture navigation, Settings and Calculator launched directly from a full debug menu alongside ten built-in actions. The signed 0.2.0 release updated in place and matched the built APK by SHA-256. Both tapping and sliding to a temporary Settings shortcut opened Settings directly. Over Display settings, Android Back dismissed the menu in place, then tapping Navi navigated back one level.
+
+After removing the test shortcut, all ten original actions matched their saved positions, both free spots remained open and the Apps panel still showed eight favorites. The update preserved the button position, accessibility services, Quick Settings tiles and recovery permission. Navi Debug and its test package were removed, and the release button remained active.

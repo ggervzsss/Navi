@@ -2,10 +2,20 @@ package dev.navi.actions
 
 import dev.navi.R
 
+/** Both kinds of menu target can be moved on the board. Only built-in actions can be assigned to gestures. */
+sealed interface MenuItem : java.io.Serializable {
+    val label: String
+}
+
+/** Keep the label so a removed launcher activity remains identifiable. */
+data class AppShortcut(val packageName: String, val activityName: String, override val label: String) : MenuItem {
+    val id get() = "$packageName/$activityName"
+}
+
 // These keys are persisted. Labels and order can change independently. With nothing customized, the fan
 // places actions from top to bottom in this order, so related actions sit together.
 // Apps keeps the key of the favorites list it replaced, so saved gestures and menu positions carry over.
-enum class NaviAction(val key: String, val label: String, val icon: Int, val detail: String? = null) {
+enum class NaviAction(val key: String, override val label: String, val icon: Int, val detail: String? = null) : MenuItem {
     OpenMenu("open_menu", "Open menu", R.drawable.menu),
     Notifications("notifications", "Notifications", R.drawable.notifications),
     ControlCenter("control_center", "Control center", R.drawable.control_center, "Opens Android’s Quick Settings."),

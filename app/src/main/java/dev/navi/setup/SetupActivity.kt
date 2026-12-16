@@ -17,7 +17,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.viewModels
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
@@ -57,10 +56,6 @@ class SetupActivity : ComponentActivity() {
             val state = model.state.collectAsStateWithLifecycle().value
             var picker by rememberSaveable { mutableStateOf(intent.action == CHOOSE_APPS) }
             LaunchedEffect(pickerRequest) { if (pickerRequest > 0) picker = true }
-            if (picker) LifecycleResumeEffect(Unit) {
-                model.refreshApps()
-                onPauseOrDispose { model.releaseApps() }
-            }
             BackHandler(picker) { picker = false }
             // The intro belongs to a fresh launch of setup. It is skipped when the menu opens Choose apps.
             var intro by rememberSaveable { mutableStateOf(savedInstanceState == null && intent.action != CHOOSE_APPS && intent.action != FROM_TILE) }
@@ -69,10 +64,9 @@ class SetupActivity : ComponentActivity() {
                 if (tileRequest > 0) { picker = false; intro = false }
             }
             NaviTheme {
-                if (picker) AppPicker(state.settings?.apps.orEmpty(), model.launchable.collectAsStateWithLifecycle().value,
-                    model.launcher, onDone = { picker = false }, toggle = model::toggle, reorder = model::reorder)
+                if (picker) AppPicker(state.settings?.apps.orEmpty(), model.launcher, onDone = { picker = false }, toggle = model::toggle, reorder = model::reorder)
                 else key(tileRequest) {
-                    SetupScreen(state, model::show, model::reduceMotion, model::assign, model::setMenu, onAgree = {
+                    SetupScreen(state, model::show, model::reduceMotion, model::assign, model::setMenu, model.launcher, onAgree = {
                         lifecycleScope.launch {
                             model.consent()
                             if (!state.enabled) openSettings()
