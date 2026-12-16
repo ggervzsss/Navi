@@ -38,7 +38,7 @@ private const val DWELL_MS = 450L
 /** The button keeps the original pointer stream. Taps and accessibility clicks use the same targets. */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility") // Created by the overlay controller with a live anchor.
 internal class FanMenu(
-    context: Context, private val anchor: NaviButton, var right: Boolean, actions: List<NaviAction>, positions: Map<NaviAction, Int>,
+    context: Context, private val anchor: NaviButton, private val right: Boolean, actions: List<NaviAction>, positions: Map<NaviAction, Int>,
     private val choose: (NaviAction) -> Unit, private val close: () -> Unit
 ) : FrameLayout(context) {
     var positions = positions
@@ -299,7 +299,7 @@ internal class FanMenu(
         }
     }
 
-    /** Call after [reset] and before attaching. The controls leave the button once they are laid out. */
+    /** Call before attaching. The controls leave the button once they are laid out. */
     fun enter(animate: Boolean) {
         pendingEnter = animate
         requestLayout()
@@ -341,7 +341,7 @@ internal class FanMenu(
 
     /** Folds the controls back into the button, then calls [done]. */
     fun exit(done: () -> Unit) {
-        // A lit control stays lit while it folds away. [reset] clears it before the next opening.
+        // A lit control stays lit while it folds away.
         removeCallbacks(dwell)
         glows.values.forEach { it.cancel() }
         glows.clear()
@@ -483,22 +483,6 @@ internal class FanMenu(
         }
         if (moving) follow(Motion.QUICK)
         invalidate()
-    }
-
-    /** The controller reuses one menu. Call before each attach. */
-    fun reset(right: Boolean) {
-        if (this.right != right) positionsDirty = true
-        this.right = right
-        alpha = 1f
-        focusLost = null
-        highlight(null)
-        endScrub()
-        glows.values.forEach { it.cancel() }
-        glows.clear()
-        for ((action, disc) in discs) {
-            disc.active = 0f
-            targets[action]?.imageTintList = ColorStateList.valueOf(Glass.INK)
-        }
     }
 
     fun release(moved: Boolean) {

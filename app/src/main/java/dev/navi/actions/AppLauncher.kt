@@ -5,24 +5,24 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 import android.util.LruCache
 import androidx.core.graphics.drawable.toBitmap
 import dev.navi.preferences.AppShortcut
 import java.text.Collator
-import java.util.concurrent.Executors
 
 /** Lists, draws and launches the apps a user can choose. Icons are rendered once per size and shared by setup and the overlay. */
 class AppLauncher(private val context: Context) {
     private val pm = context.packageManager
     private fun launcher() = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    // About a hundred icons at the menu's size on a high-density phone.
-    private val icons = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+    // Keep a small working set for scrolling. Visible views own their displayed bitmaps.
+    private var generation = 0
+    private val icons = object : LruCache<String, Bitmap>(2 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
-    private val loader by lazy { Executors.newSingleThreadExecutor { Thread(it, "Navi icons").apply { isDaemon = true } } }
-    private val main = Handler(Looper.getMainLooper())
+    fun clearIcons() = synchronized(icons) {
+        generation++
+        icons.evictAll()
+    }
 
     @Suppress("DEPRECATION")
     fun list(): List<AppShortcut> = pm.queryIntentActivities(launcher(), 0)
@@ -36,20 +36,17 @@ class AppLauncher(private val context: Context) {
     /** Blocking. Returns null for an app that is no longer installed. */
     fun icon(app: AppShortcut, size: Int): Bitmap? {
         val key = "${app.id}@$size"
-        icons.get(key)?.let { return it }
+        val before = synchronized(icons) {
+            icons.get(key)?.let { return it }
+            generation
+        }
         return try {
-            pm.getActivityIcon(ComponentName(app.packageName, app.activityName)).toBitmap(size, size).also { icons.put(key, it) }
+            pm.getActivityIcon(ComponentName(app.packageName, app.activityName)).toBitmap(size, size).also {
+                // A slow package lookup must not refill the cache after the picker closes.
+                synchronized(icons) { if (generation == before) icons.put(key, it) }
+            }
         } catch (_: PackageManager.NameNotFoundException) { null }
           catch (_: RuntimeException) { null }
-    }
-
-    /** Draws the icon off the main thread and delivers it on the main thread. Cached icons arrive at once. */
-    fun loadIcon(app: AppShortcut, size: Int, deliver: (Bitmap?) -> Unit) {
-        cachedIcon(app, size)?.let { return deliver(it) }
-        loader.execute {
-            val bitmap = icon(app, size)
-            main.post { deliver(bitmap) }
-        }
     }
 
     /** Re-query the launcher category. An explicit intent on its own could resolve a non-launcher activity. */

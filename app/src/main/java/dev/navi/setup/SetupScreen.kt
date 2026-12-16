@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.navi.R
+import dev.navi.ButtonState
+import androidx.compose.ui.res.stringResource
 import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
 import dev.navi.actions.allMenuActions
@@ -77,7 +79,7 @@ private val NaviType = Typography().run {
     ), typography = NaviType, shapes = NaviShapes, content = content)
 }
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<NaviAction>, Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<NaviAction>, Map<NaviAction, Int>) -> Unit, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
     var editingMenu by rememberSaveable { mutableStateOf(false) }
     val gestures = state.settings?.gestures ?: defaultGestures
@@ -103,7 +105,10 @@ private val NaviType = Typography().run {
                     if (state.buttonVisible) TextButton(onClick = onClose) { Text("Close setup") }
                 }
                 Spacer(Modifier.height(20.dp))
-                StatusCard(state, onShow, { disclosure = true }, onSettings)
+                StatusCard(state, onShow, { disclosure = true }, onSettings, onRetry)
+                TextButton(onClick = onAddTile, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Add to Quick Settings")
+                }
 
                 SectionHeading("Gestures")
                 Group {
@@ -220,23 +225,23 @@ internal fun Modifier.glassBackdrop() = drawWithCache {
     }
 }
 
-@Composable private fun StatusCard(state: SetupState, onShow: (Boolean) -> Unit, enable: () -> Unit, settings: () -> Unit) {
-    val enabled = state.enabled && state.settings?.consent == true
-    val paused = state.settings?.showButton == false
-    // Everything is working when the only thing left to offer is hiding the button.
-    val working = enabled && !paused && state.buttonVisible
-    val action = when {
-        !enabled -> "Enable in Android Settings"
-        paused -> "Show button"
-        !state.buttonVisible -> "Open Android Settings"
-        else -> "Hide button"
+@Composable private fun StatusCard(state: SetupState, onShow: (Boolean) -> Unit, enable: () -> Unit, settings: () -> Unit, retry: () -> Unit) {
+    val mode = state.mode
+    val working = mode == ButtonState.On
+    val action = when (mode) {
+        ButtonState.Disabled, ButtonState.Checking -> "Enable in Android Settings"
+        ButtonState.Paused -> "Show button"
+        ButtonState.Disconnected -> "Open Accessibility settings"
+        ButtonState.Missing -> "Retry button"
+        ButtonState.On -> "Hide button"
     }
     val act = {
-        when {
-            !enabled -> enable()
-            paused -> onShow(true)
-            !state.buttonVisible -> settings()
-            else -> onShow(false)
+        when (mode) {
+            ButtonState.Disabled, ButtonState.Checking -> enable()
+            ButtonState.Paused -> onShow(true)
+            ButtonState.Disconnected -> settings()
+            ButtonState.Missing -> retry()
+            ButtonState.On -> onShow(false)
         }
     }
     val shape = MaterialTheme.shapes.large
@@ -259,28 +264,36 @@ internal fun Modifier.glassBackdrop() = drawWithCache {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val dot = MaterialTheme.colorScheme.primary
             Canvas(Modifier.size(8.dp)) {
-                if (state.status == "On") drawCircle(dot)
+                if (working) drawCircle(dot)
                 else drawCircle(dot, size.minDimension / 2 - 1.dp.toPx(), style = Stroke(1.5.dp.toPx()))
             }
-            val status = if (state.status == "On" && state.settings?.position?.tucked == true) "Tucked" else state.status
+            val status = if (working && state.settings?.position?.tucked == true) "Tucked" else state.status
             Text(status, style = MaterialTheme.typography.labelLarge)
         }
         Spacer(Modifier.height(12.dp))
-        val body = when {
-            !enabled -> "Give Navi accessibility access to navigate across apps. Navi does not read your screen."
-            state.settings?.position?.tucked == true && !paused && state.buttonVisible -> "Touch the tab or drag it inward to bring the full button back."
-            paused -> "Your button is hidden. Show it to pick up where you left off."
-            !state.connected -> "Android is reconnecting Navi. If the button stays hidden, turn Navi off and on in Accessibility settings."
-            !state.buttonVisible -> "Navi is connected, but Android hasn’t displayed the button."
-            else -> "Drag to move. Drag all the way to an edge to tuck the button, then touch the tab to restore it."
+        val name = stringResource(R.string.app_name)
+        val body = when (mode) {
+            ButtonState.Disabled, ButtonState.Checking -> "Give Navi accessibility access to navigate across apps. Navi does not read your screen."
+            ButtonState.Paused -> "Your button is hidden. Tap the $name tile or Show button to resume."
+            ButtonState.Disconnected -> "Access is on, but the service is disconnected. If the button stays hidden, open Accessibility, select $name, turn it off, wait a few seconds and turn it back on."
+            ButtonState.Missing -> "Android hasn’t displayed the button. Try again. If it stays hidden, switch $name off in Accessibility, wait a few seconds and switch it back on."
+            ButtonState.On -> if (state.settings?.position?.tucked == true)
+                "Touch the tab or drag it inward to bring the full button back."
+            else "Drag to move. Drag all the way to an edge to tuck the button, then touch the tab to restore it."
         }
         Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        if (mode == ButtonState.Disconnected && state.lastExit != null) {
+            Text(state.lastExit, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
+        }
         Spacer(Modifier.height(18.dp))
         val size = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         // Hiding the button is rarely wanted, so it does not get the screen's loudest control.
         if (working) OutlinedButton(onClick = act, enabled = state.settings != null, shape = MaterialTheme.shapes.small, modifier = size,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { Text(action) }
         else Button(onClick = act, enabled = state.settings != null, shape = MaterialTheme.shapes.small, modifier = size) { Text(action) }
+        if (mode == ButtonState.Missing) {
+            TextButton(onClick = settings, modifier = size) { Text("Open Accessibility settings") }
+        }
     }
 }
 

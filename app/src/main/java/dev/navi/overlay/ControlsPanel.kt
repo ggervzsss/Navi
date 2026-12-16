@@ -1,5 +1,6 @@
 package dev.navi.overlay
 
+import kotlinx.coroutines.*
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -315,6 +316,9 @@ internal class ControlsPanel(
         row("Display settings") { open(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
     }
 
+    private val iconLoads = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val iconWorker = Dispatchers.IO.limitedParallelism(1)
+
     private fun appsPage() {
         val saved = apps()
         if (saved.isEmpty()) message("Choose the apps you want within reach. They appear here as icons.")
@@ -333,7 +337,7 @@ internal class ControlsPanel(
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
     }
 
-    /** An app's icon with its name below. Icons are drawn off the main thread and cached for the next opening. */
+    /** An app's icon with its name below. Icons are drawn off the main thread and cached while the panel is open. */
     private fun appCell(app: AppShortcut, iconSize: Int) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
@@ -348,7 +352,8 @@ internal class ControlsPanel(
             launcher.cachedIcon(app, iconSize)?.let(::setImageBitmap) ?: run { background = GlassTile(density, context.dp(14).toFloat()) }
         }
         addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
-        if (icon.drawable == null) launcher.loadIcon(app, iconSize) { bitmap ->
+        if (icon.drawable == null) iconLoads.launch {
+            val bitmap = withContext(iconWorker) { launcher.icon(app, iconSize) }
             if (bitmap != null) { icon.background = null; icon.setImageBitmap(bitmap) } else icon.alpha = .38f
         }
         addView(TextView(context).apply {
@@ -388,5 +393,11 @@ internal class ControlsPanel(
         if (refreshLevel != null) postDelayed(tick, 750)
     }
 
-    override fun onDetachedFromWindow() { removeCallbacks(tick); animate().cancel(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        iconLoads.cancel()
+        if (page == ControlPage.Apps) launcher.clearIcons()
+        removeCallbacks(tick)
+        animate().cancel()
+        super.onDetachedFromWindow()
+    }
 }

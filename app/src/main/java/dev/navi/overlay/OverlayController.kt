@@ -9,7 +9,6 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.os.Build
-import android.os.Looper
 import dev.navi.actions.allMenuActions
 import dev.navi.actions.NaviAction
 import dev.navi.actions.AppLauncher
@@ -50,7 +49,6 @@ internal class OverlayController(
     private var fan: FanMenu? = null
     private var menuLayout = emptyMap<NaviAction, Int>()
     private var menuActions = allMenuActions
-    private var fanCache: FanMenu? = null
     private var panel: ControlsPanel? = null
     private var apps: List<AppShortcut> = emptyList()
     private var position = Position()
@@ -120,10 +118,10 @@ internal class OverlayController(
         val savedApps = settings.apps
         val reduceMotion = settings.reduceMotion
         menuLayout = settings.menuLayout
-        fanCache?.positions = menuLayout
+        fan?.positions = menuLayout
         if (settings.menuActions != menuActions) {
             menuActions = settings.menuActions
-            fanCache?.setActions(menuActions)
+            fan?.setActions(menuActions)
         }
         button?.gestures = settings.gestures
         if (apps != savedApps) {
@@ -176,8 +174,6 @@ internal class OverlayController(
         place()
         wm.addView(view, buttonParams)
         button = view
-        // Build the menu before the first hold needs it.
-        Looper.myQueue().addIdleHandler { if (button === view && fanCache == null) fanCache = newFan(view); false }
         view.setOnApplyWindowInsetsListener { v, insets ->
             if (dragBounds == null) v.post { if (button === v) place() }
             insets
@@ -250,10 +246,9 @@ internal class OverlayController(
         val anchor = button ?: return
         if (fan != null) return
         dismissMenu(false, animate = true)
-        val menu = fanCache ?: newFan(anchor).also { fanCache = it }
-        // The cached fan may still be folding away from the last time it was open.
-        if (closing === menu) finishClosing()
-        menu.reset(position.right)
+        // Keep a folded fan only through its exit animation, never for the entire idle session.
+        if (closing is FanMenu) finishClosing()
+        val menu = newFan(anchor)
         menu.enter(anchor.motionAllowed)
         wm.addView(menu, params(-1, -1, true).apply { title = "Navi controls" })
         fan = menu
@@ -418,7 +413,6 @@ internal class OverlayController(
         old?.removeCallbacks(flush)
         layoutQueued = false
         buttonParams.preferredDisplayModeId = 0
-        fanCache = null
         button = null
         old?.let { it.cancelInput(); wm.removeViewImmediate(it) }
     }

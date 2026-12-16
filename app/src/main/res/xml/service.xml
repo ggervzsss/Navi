@@ -1,6 +1,9 @@
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:targetApi="33"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:isAccessibilityTool="false"
     android:description="@string/service_description"
+    android:tileService="dev.navi.NaviTileService"
     android:settingsActivity="dev.navi.setup.SetupActivity" />

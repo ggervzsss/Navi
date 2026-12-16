@@ -128,6 +128,21 @@ class SetupTest {
         }
     }
 
+    @Test fun pickerReleasesCachedIconsAndCanLoadThemAgain() {
+        val launcher = (rule.activity.application as NaviApp).launcher
+        val item = launcher.list().first()
+        rule.onNodeWithText("Choose apps").performScrollTo().performClick()
+        awaitNode(hasContentDescription("Back to setup"))
+        val size = 55
+        org.junit.Assert.assertNotNull(launcher.icon(item, size))
+        org.junit.Assert.assertNotNull(launcher.cachedIcon(item, size))
+        rule.onNodeWithContentDescription("Back to setup").performClick()
+        awaitNode(hasText("Add to Quick Settings"))
+        org.junit.Assert.assertNull(launcher.cachedIcon(item, size))
+        org.junit.Assert.assertNotNull(launcher.icon(item, size))
+        launcher.clearIcons()
+    }
+
     @Test fun setupOffersDisclosureAndLetsUserDecline() {
         rule.onNodeWithText("Enable in Android Settings").performClick()
         rule.onNodeWithText("Allow accessibility access?").assertIsDisplayed()

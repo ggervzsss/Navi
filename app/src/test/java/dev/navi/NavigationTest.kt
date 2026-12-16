@@ -13,7 +13,7 @@ class NavigationTest {
         val state = SetupState(UserSettings(consent = true), enabled = true, connected = true)
         assertEquals("Button unavailable", state.status)
         assertEquals("On", state.copy(buttonVisible = true).status)
-        assertEquals("Enabled but connecting", state.copy(connected = false).status)
+        assertEquals("Disconnected", state.copy(connected = false).status)
         assertEquals("Paused", state.copy(settings = UserSettings(consent = true, showButton = false)).status)
     }
 

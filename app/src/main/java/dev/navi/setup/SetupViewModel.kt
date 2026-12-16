@@ -1,43 +1,47 @@
 package dev.navi.setup
 
-import android.provider.Settings
-import android.content.ComponentName
+import dev.navi.buttonState
+import dev.navi.accessEnabled
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.navi.NaviApp
 import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
-import dev.navi.overlay.NavigationAccessibilityService
 import dev.navi.preferences.UserSettings
 import dev.navi.preferences.AppShortcut
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 data class SetupState(val settings: UserSettings? = null, val enabled: Boolean = false, val connected: Boolean = false,
-    val buttonVisible: Boolean = false) {
-    val status get() = when {
-        settings == null -> "Checking status"
-        !enabled || !settings.consent -> "Not enabled"
-        !settings.showButton -> "Paused"
-        !connected -> "Enabled but connecting"
-        !buttonVisible -> "Button unavailable"
-        else -> "On"
-    }
+    val buttonVisible: Boolean = false, val lastExit: String? = null) {
+    internal val mode get() = buttonState(settings, enabled, connected, buttonVisible)
+    val status get() = mode.status
 }
 
 class SetupViewModel(private val app: NaviApp) : ViewModel() {
     private val enabled = MutableStateFlow(false)
-    val state = combine(app.settings.settings, enabled, app.serviceConnected, app.buttonVisible) { settings, enabled, connected, visible ->
-        SetupState(settings, enabled, connected, visible)
+    private val exit = MutableStateFlow<String?>(null)
+    val state = combine(app.settings.settings, enabled, app.serviceConnected, app.buttonVisible, exit) { settings, enabled, connected, visible, diagnostic ->
+        SetupState(settings, enabled, connected, visible, diagnostic)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SetupState())
 
     private val listed = MutableStateFlow<List<AppShortcut>?>(null)
     val launchable = listed.asStateFlow()
     val launcher get() = app.launcher
 
+    private var listing: Job? = null
     fun refreshApps() {
-        viewModelScope.launch(Dispatchers.IO) { listed.value = app.launcher.list() }
+        listing?.cancel()
+        listing = viewModelScope.launch { listed.value = withContext(Dispatchers.IO) { launcher.list() } }
+    }
+
+    fun releaseApps() {
+        listing?.cancel()
+        listed.value = null
+        launcher.clearIcons()
     }
 
     fun toggle(shortcut: AppShortcut, add: Boolean) {
@@ -57,10 +61,12 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
     }
 
     fun refresh() {
-        val service = ComponentName(app, NavigationAccessibilityService::class.java)
-        enabled.value = Settings.Secure.getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == service }
+        enabled.value = app.accessEnabled()
+        if (enabled.value && !app.serviceConnected.value) {
+            viewModelScope.launch { exit.value = withContext(Dispatchers.IO) { lastExit(app) } }
+        }
     }
+    fun retry() { app.retryOverlay.tryEmit(Unit) }
     suspend fun consent() = app.settings.acceptDisclosure()
     fun setMenu(actions: List<NaviAction>, layout: Map<NaviAction, Int>) {
         viewModelScope.launch { app.settings.setMenu(actions, layout) }

@@ -52,6 +52,14 @@ class NavigationAccessibilityService : AccessibilityService() {
         else registerReceiver(screen, filter)
         receiverRegistered = true
         app.serviceConnected.value = true
+        active.launch {
+            app.retryOverlay.collect {
+                if (!app.buttonVisible.value) {
+                    clearOverlay()
+                    reconcile()
+                }
+            }
+        }
         active.launch { app.settings.settings.collect { settings = it; reconcile() } }
     }
 
@@ -62,6 +70,7 @@ class NavigationAccessibilityService : AccessibilityService() {
     private fun clearOverlay() {
         retry?.cancel()
         retry = null
+        if (controller != null) app.launcher.clearIcons()
         controller?.remove()
         controller = null
         app.buttonVisible.value = false

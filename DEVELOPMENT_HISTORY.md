@@ -341,3 +341,21 @@ Testing was done on the Infinix HOT 70 X6895 running Android 16 (XOS 16.3) with 
 Phone testing found two defects. After a reorder in Choose apps, a row kept the previous app’s icon because the icon state outlived its row. It is now scoped to the app. Turning adaptive brightness off left an empty hint gap in the panel, which now collapses. Both fixes were reverified on the phone. A stray test tap through a resized panel turned off High Brightness Mode in Display settings. It was turned back on through Settings.
 
 The final build passed all 37 unit tests, and lint reported no new warnings. On the phone, SetupTest passed 4 of 4 and ControlsDeviceTest passed its menu and system-control cases. Each suite first failed on a phone-state precondition (the debug service still listed but unbound, and a leftover nested Settings page) and passed once that was cleared. The TalkBack case and Battery Saver pausing were not run on the phone. Brightness, adaptive mode, volume, animation scale, rotation and accessibility services were restored afterward. The signed release build was then installed. Navi had just been uninstalled on the phone, so it went in as a fresh install with its service off pending setup.
+
+## Quick Settings tile, memory use and recovery after XOS stops Navi
+
+Signed release verified 2026-12-16 11:00 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> Go ahead and implement all three of your recommendations and test them on my Infinix Hot 70. I want to be able to easily turn Navi on and off from the Quick Settings tile and recover it when XOS kills it.
+
+### Implementation and verification
+
+Setup gained **Add to Quick Settings**. The tile and setup share the same saved choice to show or pause the floating button. Pausing removes the overlay and leaves accessibility access enabled. The tile checks the live service connection and button visibility when Quick Settings opens. XOS hides tile subtitles, so an exclamation mark flags a disconnected service or missing button. A tap retries the overlay if possible, then opens setup if the button stays hidden. While disconnected, setup shows the last exit reason and time when Android provides them.
+
+The app icon cache limit fell from 8 MiB to 2 MiB. Navi releases cached icons when the picker or Apps panel closes, cancels pending panel loads and creates the floating menu only when opened.
+
+Testing used the Infinix HOT 70 X6895 running Android 16 with gesture navigation over wireless debugging. Stopping the Navi Debug process while the button was visible left access enabled and delayed the service restart by about 2½ hours. The tile showed the recovery icon and setup reported **Disconnected** with the recorded signal and time. In one run Android rejected the overlay window after the first reconnection. Setup reported **Button unavailable**, and a second off/on cycle in Accessibility restored the button. A deliberate pause survived a separate process interruption. Long-term behavior under real memory pressure remains unverified.
+
+The debug and signed release builds passed. All 40 unit tests, five setup tests and one device controls test passed. Lint reported zero errors and 11 existing warnings. The temporary debug apps and tile were removed. The installed release matched the signed APK by SHA-256. Its tile was added after the existing tiles and verified to hide and restore the button in place over Display settings. Back dismissed the menu without leaving that page, then a single tap navigated back one level. The release tile and floating button were left active.
