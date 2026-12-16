@@ -32,6 +32,24 @@ Tap **Add to Quick Settings** in setup and confirm the Android prompt. If the ph
 
 While disconnected, setup can show the last exit time and reason Android recorded for Navi on Android 11 and later. That record may describe a previous session. Navi keeps this information on the phone. Android controls when the accessibility service binds and may delay a restart even after a tile tap.
 
+### Optional one-tap recovery
+
+On a personal installation, you can give Navi the broad `WRITE_SECURE_SETTINGS` permission through ADB. This grant allows changes to protected Android settings, so grant it only to a build you trust. Navi uses it only after you tap its Quick Settings tile to recover an already enabled service. You still need to accept the disclosure and enable Navi yourself. Without this grant the tile keeps its normal pause, resume and manual recovery behavior.
+
+With the phone connected, set `SERIAL` to its current serial from `adb devices -l`. Use `app.navi.android.debug` in place of `app.navi.android` for Navi Debug. Each app needs its own grant.
+
+```sh
+adb -s "$SERIAL" shell pm grant app.navi.android android.permission.WRITE_SECURE_SETTINGS
+```
+
+Reopen setup and look for **One-tap recovery** under **Accessibility**. If the tile shows an exclamation mark, unlock the phone and tap it once. Navi first tries to restore the button. If needed, it briefly removes its own entry from the enabled accessibility services, reads the list again and puts its entry back. It checks that the button stays visible and Android reports Back as available. It tries up to three cycles. If recovery fails, setup opens with instructions. If the process stops or the grant is revoked during the brief interval when the service is off, you may need to enable Navi again manually.
+
+To return to manual recovery, revoke the grant while no recovery is running.
+
+```sh
+adb -s "$SERIAL" shell pm revoke app.navi.android android.permission.WRITE_SECURE_SETTINGS
+```
+
 ### Infinix X6895 on Android 16
 
 This phone’s Recents cleaner can kill Navi when you swipe away its card and delay the accessibility service restart. When the floating button is visible, use **Close setup** in Navi to remove setup from Recents and continue using the button in other apps.
@@ -65,6 +83,7 @@ Start with the default gesture assignments. Run the following checks with gestur
 - On a high-refresh phone, run `adb shell dumpsys display | grep mActiveSfDisplayMode` while holding or dragging the button over an app that permits the fastest mode. It should report the display’s peak rate, and the normal rate about a second after release. After several drags, leave the button idle and run `adb shell dumpsys gfxinfo app.navi.android.debug reset`, wait ten seconds, then check `Total frames rendered` in `adb shell dumpsys gfxinfo app.navi.android.debug`. At rest the button redraws its drift about six times a second, so expect a small, steady count. It should read zero while the button is tucked or hidden, with Reduce motion or Android animations off, and in Battery Saver.
 - Close setup, then open Navi from the launcher. The splash lens should stay the same size and place as setup takes over, the dashes should spiral outward across the icon’s field, and the lens should land on the header logo. With Reduce motion on, the scene should appear still and fade. Opening **Choose apps** from the Apps panel should skip the intro.
 - Add the tile with accessibility off. A tap should open setup and leave access off. Enable the service and tap the tile over Settings. Confirm the button disappears and setup reads **Paused** after reopening. Tap again to restore it. Check a disconnected service separately by interrupting the debug process with its switch still enabled. Tap the tile and verify the button returns or setup shows recovery steps. Verify Back over Settings after reconnecting.
+- With the optional grant on Navi Debug, interrupt its process while the button is visible over a nested Settings page. Tap the recovery tile once. Verify that the same page regains focus, the button returns, the list of enabled services is preserved and a tap navigates Back. Repeat without the grant to check the manual fallback. With Navi disabled in Accessibility, tapping the tile must leave access off even with the grant.
 - With the button showing, swipe Navi’s card away in Recents. Open a nested Android Settings page without reopening Navi. Long-press the floating button, dismiss the menu, then tap the button to go back one page. Reopen setup and verify that its status matches the button.
 - Lock and unlock the device. The active button should return in the saved position only after unlock. Repeat after a normal reboot without opening setup. Repeat with the button paused and with access disabled. In both cases it should stay hidden.
 - With TalkBack, focus the button and use the assigned actions and Tuck to edge. Activate the tucked button to restore it. Check menu reading order and focus return after closing. Enlarge system text and confirm setup remains scrollable and actions remain reachable.

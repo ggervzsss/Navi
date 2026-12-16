@@ -16,6 +16,10 @@ class NaviApp : Application() {
         if (level >= TRIM_MEMORY_UI_HIDDEN && lazyLauncher.isInitialized()) launcher.clearIcons()
     }
 
+    // A stale binding on XOS can still display a window but expose no navigation actions.
+    internal var backAvailable: (() -> Boolean)? = null
+    internal fun usableButton() = buttonVisible.value && backAvailable?.invoke() == true
+
     val buttonVisible = MutableStateFlow(false)
     val serviceConnected = MutableStateFlow(false)
 }

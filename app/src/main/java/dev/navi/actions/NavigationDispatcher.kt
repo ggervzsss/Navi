@@ -9,6 +9,10 @@ internal class NavigationDispatcher(private val available: (Int) -> Boolean, pri
         service::performGlobalAction
     )
 
+    fun backAvailable() = try {
+        available(AccessibilityService.GLOBAL_ACTION_BACK)
+    } catch (_: SecurityException) { false }
+
     fun run(action: NaviAction): Boolean {
         val id = when (action) {
             NaviAction.Back -> AccessibilityService.GLOBAL_ACTION_BACK

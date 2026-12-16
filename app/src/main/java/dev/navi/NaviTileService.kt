@@ -22,7 +22,7 @@ class NaviTileService : TileService() {
         listening?.cancel()
         listening = scope.launch {
             combine(app.settings.settings, app.serviceConnected, app.buttonVisible) { settings, connected, visible ->
-                buttonState(settings, app.accessEnabled(), connected, visible)
+                buttonState(settings, app.accessEnabled(), connected, visible && app.usableButton())
             }.distinctUntilChanged().collect { mode ->
                 qsTile?.apply {
                     label = getString(R.string.app_name)
@@ -54,24 +54,33 @@ class NaviTileService : TileService() {
         click = scope.launch {
             val saved = app.settings.settings.first()
             when (buttonState(saved, app.accessEnabled(), app.serviceConnected.value, app.buttonVisible.value)) {
-                ButtonState.On -> app.settings.show(false)
+                ButtonState.On -> if (app.usableButton()) app.settings.show(false) else recover()
                 ButtonState.Paused -> {
                     app.settings.show(true)
-                    if (!app.serviceConnected.value) openSetup()
+                    recover()
                 }
-                ButtonState.Missing, ButtonState.Disconnected -> {
-                    // Waking the process can give Android time to bind. Never flip a missing button off.
-                    app.retryOverlay.tryEmit(Unit)
-                    if (withTimeoutOrNull(1000) { app.buttonVisible.first { it } } == null) openSetup()
-                }
+                ButtonState.Missing, ButtonState.Disconnected -> recover()
                 ButtonState.Disabled, ButtonState.Checking -> openSetup()
             }
         }
     }
 
+    private suspend fun recover() {
+        app.retryOverlay.tryEmit(Unit)
+        withTimeoutOrNull(700) { app.buttonVisible.first { it } }
+        if (app.usableButton()) return
+        if (!app.canRecover() || !app.accessEnabled()) return openSetup()
+        // Keep the process in the foreground through both writes, even when System UI unbinds the tile.
+        launchFromTile(Intent(this, RecoveryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     private fun openSetup() {
         val intent = Intent(this, SetupActivity::class.java).setAction(SetupActivity.FROM_TILE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        launchFromTile(intent)
+    }
+
+    private fun launchFromTile(intent: Intent) {
         TileServiceCompat.startActivityAndCollapse(this, PendingIntentActivityWrapper(this, 0, intent, 0, false))
     }
 

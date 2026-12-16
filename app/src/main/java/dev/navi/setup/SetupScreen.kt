@@ -138,6 +138,14 @@ private val NaviType = Typography().run {
                         Text("Reduce motion", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         Switch(checked = reduceMotion, onCheckedChange = null)
                     }
+                    if (state.recoveryGranted) {
+                        RowDivider()
+                        Column(Modifier.padding(horizontal = GroupInset, vertical = 14.dp)) {
+                            Text("One-tap recovery", style = MaterialTheme.typography.titleMedium)
+                            Text("If the button disappears, tap the tile with the exclamation mark. The ADB grant lets Navi restart its own enabled accessibility service.",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (state.enabled && settings?.consent == true) {
                         RowDivider()
                         SettingRow("Manage accessibility access", onClick = onSettings)

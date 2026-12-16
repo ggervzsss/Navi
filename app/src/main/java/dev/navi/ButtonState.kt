@@ -20,8 +20,11 @@ internal fun buttonState(settings: UserSettings?, enabled: Boolean, connected: B
     else -> ButtonState.On
 }
 
-internal fun NaviApp.accessEnabled(): Boolean {
-    val service = ComponentName(this, NavigationAccessibilityService::class.java)
-    return Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-        .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == service }
-}
+internal fun NaviApp.serviceEntries() =
+    Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        .orEmpty().split(':').filter(String::isNotEmpty)
+
+internal fun NaviApp.isOwnService(entry: String) =
+    ComponentName.unflattenFromString(entry) == ComponentName(this, NavigationAccessibilityService::class.java)
+
+internal fun NaviApp.accessEnabled() = serviceEntries().any(::isOwnService)

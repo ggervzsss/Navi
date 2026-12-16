@@ -1,6 +1,7 @@
 package dev.navi.setup
 
 import dev.navi.buttonState
+import dev.navi.canRecover
 import dev.navi.accessEnabled
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,16 +17,16 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 data class SetupState(val settings: UserSettings? = null, val enabled: Boolean = false, val connected: Boolean = false,
-    val buttonVisible: Boolean = false, val lastExit: String? = null) {
+    val buttonVisible: Boolean = false, val lastExit: String? = null, val recoveryGranted: Boolean = false) {
     internal val mode get() = buttonState(settings, enabled, connected, buttonVisible)
     val status get() = mode.status
 }
 
 class SetupViewModel(private val app: NaviApp) : ViewModel() {
-    private val enabled = MutableStateFlow(false)
+    private val access = MutableStateFlow(false to false)
     private val exit = MutableStateFlow<String?>(null)
-    val state = combine(app.settings.settings, enabled, app.serviceConnected, app.buttonVisible, exit) { settings, enabled, connected, visible, diagnostic ->
-        SetupState(settings, enabled, connected, visible, diagnostic)
+    val state = combine(app.settings.settings, access, app.serviceConnected, app.buttonVisible, exit) { settings, access, connected, visible, diagnostic ->
+        SetupState(settings, access.first, connected, visible && app.usableButton(), diagnostic, access.second)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SetupState())
 
     private val listed = MutableStateFlow<List<AppShortcut>?>(null)
@@ -61,8 +62,8 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
     }
 
     fun refresh() {
-        enabled.value = app.accessEnabled()
-        if (enabled.value && !app.serviceConnected.value) {
+        access.value = app.accessEnabled() to app.canRecover()
+        if (access.value.first && !app.serviceConnected.value) {
             viewModelScope.launch { exit.value = withContext(Dispatchers.IO) { lastExit(app) } }
         }
     }

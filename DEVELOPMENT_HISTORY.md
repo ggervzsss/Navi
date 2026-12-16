@@ -359,3 +359,21 @@ The app icon cache limit fell from 8 MiB to 2 MiB. Navi releases cached icons wh
 Testing used the Infinix HOT 70 X6895 running Android 16 with gesture navigation over wireless debugging. Stopping the Navi Debug process while the button was visible left access enabled and delayed the service restart by about 2½ hours. The tile showed the recovery icon and setup reported **Disconnected** with the recorded signal and time. In one run Android rejected the overlay window after the first reconnection. Setup reported **Button unavailable**, and a second off/on cycle in Accessibility restored the button. A deliberate pause survived a separate process interruption. Long-term behavior under real memory pressure remains unverified.
 
 The debug and signed release builds passed. All 40 unit tests, five setup tests and one device controls test passed. Lint reported zero errors and 11 existing warnings. The temporary debug apps and tile were removed. The installed release matched the signed APK by SHA-256. Its tile was added after the existing tiles and verified to hide and restore the button in place over Display settings. Back dismissed the menu without leaving that page, then a single tap navigated back one level. The release tile and floating button were left active.
+
+## One-tap accessibility recovery from Quick Settings
+
+Signed release verified 2026-12-16 11:33 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> Go ahead and implement the one-tap recovery feature, grant the necessary permission through ADB, and test it on my Infinix Hot 70. If it works reliably, update the release version on my phone.
+
+### Implementation and verification
+
+With the optional `WRITE_SECURE_SETTINGS` grant from ADB, tapping the tile marked with an exclamation point can restart Navi’s already enabled accessibility service. Navi first tries to restore the floating button. If needed, it briefly removes its own entry from Android’s enabled services and reads the list again before restoring that entry to preserve changes to other services. Without the grant or if recovery fails, setup offers manual recovery. A deliberately disabled service stays off.
+
+On XOS, the button sometimes reappeared while Back was still unavailable. Navi now checks that the button stays visible and Android reports Back as available, with up to three restart attempts per tap. Registering the power-saving receiver with the application context fixed a crash when Android discarded the old overlay window during reconnection.
+
+On the Infinix HOT 70 X6895 running Android 16 with gesture navigation, all eight controlled interruptions of Navi Debug recovered with one tile tap over Display settings. Four trials ran with Debug as the only enabled service and four alongside the release service. Each preserved the enabled services and returned to the same page. Back dismissed the menu in place, then tapping the button navigated back one level. The manual fallback and intentionally disabled state also passed. Long-term recovery under real memory pressure remains unverified.
+
+Both builds passed, along with 51 unit tests, five setup tests and one device controls test. Lint reported zero errors and 11 existing warnings. The temporary apps and tile were removed and the original accessibility settings and tile layout restored. The installed release matched the signed APK by SHA-256. After the ADB grant, setup showed **One-tap recovery**. Pause, resume, menu dismissal and Back passed on the release, which was left active.

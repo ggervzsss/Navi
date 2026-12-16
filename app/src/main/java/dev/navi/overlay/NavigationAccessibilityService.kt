@@ -51,6 +51,7 @@ class NavigationAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(screen, filter)
         receiverRegistered = true
+        app.backAvailable = dispatcher::backAvailable
         app.serviceConnected.value = true
         active.launch {
             app.retryOverlay.collect {
@@ -152,6 +153,7 @@ class NavigationAccessibilityService : AccessibilityService() {
         scope = null
         settings = null
         clearOverlay()
+        app.backAvailable = null
         app.serviceConnected.value = false
     }
 }

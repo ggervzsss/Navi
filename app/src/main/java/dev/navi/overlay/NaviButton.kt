@@ -267,7 +267,8 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
         context.contentResolver.registerContentObserver(
             Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationSettings)
         powerSaving = context.getSystemService(PowerManager::class.java).isPowerSaveMode
-        ContextCompat.registerReceiver(context, power, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+        // Android can dispose an old accessibility window context before detaching the view.
+        ContextCompat.registerReceiver(context.applicationContext, power, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED)
         wake()
     }
@@ -287,7 +288,7 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
     override fun onDetachedFromWindow() {
         reportVisibility?.invoke(false)
         context.contentResolver.unregisterContentObserver(animationSettings)
-        context.unregisterReceiver(power)
+        context.applicationContext.unregisterReceiver(power)
         removeCallbacks(ambientFrame)
         cancelInput()
         removeCallbacks(rest)
