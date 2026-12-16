@@ -5,6 +5,7 @@ import android.app.UiAutomation
 import android.content.ComponentName
 import android.view.accessibility.AccessibilityManager
 import android.graphics.Rect
+import android.media.AudioManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -97,6 +98,10 @@ class ControlsDeviceTest {
         waitUntil("Expected only ${expected.map { it.label }} in the menu") {
             val root = automation.windows.firstOrNull { it.title == "Navi controls" }?.root ?: return@waitUntil false
             allMenuActions.all { action ->
+                if (action == NaviAction.Microphone) {
+                    return@all (node("Mute microphone") != null || node("Unmute microphone") != null ||
+                        node("Microphone unavailable") != null) == (action in expected)
+                }
                 val shown = root.findAccessibilityNodeInfosByText(action.label).any {
                     it.contentDescription == action.label && it.isVisibleToUser
                 }
@@ -149,7 +154,7 @@ class ControlsDeviceTest {
         val reader = "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService"
         assumeTrue(shell("pm path com.google.android.marvin.talkback").contains("package:"))
         try {
-            runBlocking { app.settings.acceptDisclosure(); app.settings.show(true); app.settings.setMenuActions(allMenuActions) }
+            runBlocking { app.settings.acceptDisclosure(); app.settings.show(true); app.settings.setMenuActions(defaultMenuActions) }
             val services = original.takeUnless { it == "null" }.orEmpty().split(':').filter(String::isNotBlank)
             // Instrumentation restarts Navi and can leave its already-enabled service unbound.
             if (service in services) {
@@ -216,7 +221,7 @@ class ControlsDeviceTest {
             }
             runBlocking {
                 app.settings.acceptDisclosure()
-                app.settings.setMenuActions(allMenuActions)
+                app.settings.setMenuActions(defaultMenuActions)
                 app.settings.show(true)
                 app.settings.move(initial.position.copy(tucked = false))
                 Gesture.entries.forEach { app.settings.assign(it, it.default) }
@@ -229,7 +234,7 @@ class ControlsDeviceTest {
             assertTrue(underlying.contains("com.android.settings"))
             val center = buttonCenter()
             shell("input swipe $center $center 900")
-            expectMenuActions(*allMenuActions.toTypedArray())
+            expectMenuActions(*defaultMenuActions.toTypedArray())
             shell("input keyevent KEYCODE_BACK")
             waitUntil("Back should close only the menu") { node("Screenshot") == null && foreground() == underlying }
 
@@ -237,7 +242,7 @@ class ControlsDeviceTest {
             runBlocking { app.settings.setMenuLayout(layout) }
             fun verifyLayout(right: Boolean, landscape: Boolean = false) {
                 menu()
-                expectMenuActions(*allMenuActions.toTypedArray())
+                expectMenuActions(*defaultMenuActions.toTypedArray())
                 fun bounds(label: String) = Rect().also { node(label)!!.getBoundsInScreen(it) }
                 if (landscape) {
                     val window = automation.windows.first { it.title == "Navi controls" }
@@ -248,7 +253,7 @@ class ControlsDeviceTest {
                 val hub = bounds("Close")
                 assertTrue(kotlin.math.abs(hub.centerY() - volume.centerY()) <= 1)
                 assertEquals(right, volume.centerX() < hub.centerX())
-                val rects = allMenuActions.map { bounds(it.label) }
+                val rects = defaultMenuActions.map { bounds(it.label) }
                 for ((index, rect) in rects.withIndex()) {
                     assertFalse(Rect.intersects(hub, rect))
                     assertTrue(rects.drop(index + 1).none { Rect.intersects(it, rect) })
@@ -366,7 +371,7 @@ class ControlsDeviceTest {
             displaySettings()
             if (Build.MODEL.contains("sdk_gphone")) {
                 runBlocking {
-                    app.settings.setMenuActions(allMenuActions)
+                    app.settings.setMenuActions(defaultMenuActions)
                     app.settings.assign(Gesture.SingleTap, NaviAction.OpenMenu)
                 }
                 menu()
@@ -384,6 +389,61 @@ class ControlsDeviceTest {
                 app.settings.show(initial.showButton)
             }
             setServices(savedServices)
+        }
+    }
+
+    @Test fun microphoneTracksExternalChangesAndDismissesOverSettings() {
+        // This test changes global input mute. Keep it on disposable emulators.
+        assumeTrue(Build.MODEL.contains("sdk_gphone") &&
+            InstrumentationRegistry.getArguments().getString("naviEmulator") == "true")
+        automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        val audio = app.getSystemService(AudioManager::class.java)
+        val muted = audio.isMicrophoneMute
+        val original = shell("settings get secure enabled_accessibility_services")
+        val enabled = original.takeUnless { it == "null" }.orEmpty().split(':').filter { it.isNotBlank() }
+        val initial = runBlocking { app.settings.settings.first() }
+        try {
+            runBlocking {
+                app.settings.acceptDisclosure()
+                app.settings.show(true)
+                app.settings.assign(Gesture.Hold, NaviAction.OpenMenu)
+                app.settings.setMenu(allMenuActions, emptyMap())
+            }
+            audio.isMicrophoneMute = false
+            setServices((enabled + service).distinct().joinToString(":"))
+            shell("am start -W -a android.settings.DISPLAY_SETTINGS")
+            menu()
+            expectMenuActions(*allMenuActions.toTypedArray())
+            see("Mute microphone")
+            audio.isMicrophoneMute = true
+            see("Unmute microphone")
+            audio.isMicrophoneMute = false
+            see("Mute microphone")
+            click("Mute microphone")
+            waitUntil("Mute should dismiss the menu and keep Settings open") {
+                audio.isMicrophoneMute && node("Close") == null &&
+                    automation.rootInActiveWindow?.packageName == "com.android.settings"
+            }
+            see("Navi button, microphone muted")
+            audio.isMicrophoneMute = false
+            see("Navi button")
+            menu()
+            audio.isMicrophoneMute = true
+            click("Unmute microphone")
+            waitUntil("Unmute should clear the indicator") {
+                !audio.isMicrophoneMute && node("Navi button") != null && node("Close") == null
+            }
+        } finally {
+            audio.isMicrophoneMute = muted
+            setServices(original)
+            runBlocking {
+                app.settings.setMenu(initial.menuActions, initial.menuLayout)
+                app.settings.assign(Gesture.Hold, initial.gestures.getValue(Gesture.Hold))
+                app.settings.show(initial.showButton)
+            }
         }
     }
 
@@ -466,7 +526,7 @@ class ControlsDeviceTest {
                     automation.rootInActiveWindow?.packageName == "com.android.settings"
                 }
             }
-            runBlocking { app.settings.show(true); app.settings.setMenuActions(allMenuActions) }
+            runBlocking { app.settings.show(true); app.settings.setMenuActions(defaultMenuActions) }
             val enabled = savedServices.takeUnless { it == "null" }.orEmpty().split(':').filter { it.isNotBlank() }
             // Starting instrumentation may stop a previously bound service on a review phone.
             if (service in enabled) {

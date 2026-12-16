@@ -39,6 +39,7 @@ import dev.navi.actions.MenuItem
 import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
 import dev.navi.actions.allMenuActions
+import dev.navi.actions.defaultMenuActions
 import dev.navi.actions.defaultGestures
 import dev.navi.overlay.NaviButton
 
@@ -84,7 +85,7 @@ import dev.navi.overlay.NaviButton
 
                 SectionHeading("Menu")
                 Group {
-                    val menuCount = settings?.menuActions?.size ?: allMenuActions.size
+                    val menuCount = settings?.menuActions?.size ?: defaultMenuActions.size
                     val shortcuts = settings?.menuActions?.count { it is AppShortcut } ?: 0
                     val summary = if (shortcuts == 0) "$menuCount of ${allMenuActions.size} shown"
                         else "${menuCount - shortcuts} actions · $shortcuts ${if (shortcuts == 1) "app" else "apps"}"

@@ -436,3 +436,21 @@ All 56 unit tests passed. Debug lint reported zero errors and 12 existing warnin
 On the HOT 70 with gesture navigation, Settings and Calculator launched directly from a full debug menu alongside ten built-in actions. The signed 0.2.0 release updated in place and matched the built APK by SHA-256. Both tapping and sliding to a temporary Settings shortcut opened Settings directly. Over Display settings, Android Back dismissed the menu in place, then tapping Navi navigated back one level.
 
 After removing the test shortcut, all ten original actions matched their saved positions, both free spots remained open and the Apps panel still showed eight favorites. The update preserved the button position, accessibility services, Quick Settings tiles and recovery permission. Navi Debug and its test package were removed, and the release button remained active.
+
+## Optional microphone mute in the floating menu
+
+Live WhatsApp call verified 2026-12-17 00:01 Asia/Manila (UTC+08:00).
+
+### Development prompt
+
+> Implement an optional microphone mute/unmute toggle in Navi’s floating menu that allows users to silence microphone input during active calls on WhatsApp, Telegram, and similar apps without switching back to them. Include a dynamic microphone icon and a subtle red indicator on the collapsed floating button when muted, consistent with Navi’s Liquid Glass design. Verify that muting prevents the other participant from hearing the user while preserving incoming audio.
+
+### Implementation and verification
+
+**Customize menu → Actions → Microphone** adds the toggle without changing existing menus or app shortcuts by default. Users can also assign it to a gesture. The icon, accessibility labels and red light on the collapsed or tucked button follow Android’s reported mute state, including changes made outside Navi. Navi checks the result of each request and warns if it cannot confirm the change. The mute affects all apps and may remain active after a call. Navi uses its existing audio settings permission and does not record audio.
+
+During a live WhatsApp call on the Infinix HOT 70 X6895 running Android 16 with gesture navigation, the user operated a temporary microphone-only menu on Navi Debug’s left-edge button. The user confirmed that the other participant could no longer hear them while muted, incoming audio continued and unmuting restored two-way audio. Android reported three mute and unmute cycles while the call stayed connected. The microphone was unmuted after the test. Navi Debug was removed, the original accessibility services were restored and the installed release was unchanged.
+
+After the call test, a layout test exposed an extra-long reach for the twelfth control in a short landscape window. The menu now uses available space along the top and bottom edges before adding another column. Both debug APKs built and all 59 unit tests passed, including the original reach check. Lint reported zero errors and 12 existing warnings.
+
+After initial emulator startup timeouts, six targeted tests passed without skips on Android 16. They covered saving and removing the toggle, rendering the indicator on both edges, responding to external mute changes and dismissing the menu over Settings. A separate emulator timeout left Back navigation unverified. Telegram calls and Bluetooth headsets were not tested.

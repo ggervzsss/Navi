@@ -25,6 +25,7 @@ import android.widget.ImageButton
 import androidx.core.content.ContextCompat
 import dev.navi.R
 import dev.navi.actions.Gesture
+import dev.navi.actions.NaviAction
 import dev.navi.actions.defaultGestures
 import kotlin.math.roundToInt
 
@@ -60,6 +61,25 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
             field = value
             sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         }
+
+    internal var microphoneMuted: Boolean? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            updateDescription()
+            invalidate()
+        }
+
+    internal val microphoneLabel get() = when (microphoneMuted) {
+        true -> "Unmute microphone"
+        false -> "Mute microphone"
+        null -> "Microphone unavailable"
+    }
+
+    private fun updateDescription() {
+        val name = if (tucked) "Tucked Navi button" else "Navi button"
+        contentDescription = if (microphoneMuted == true) "$name, microphone muted" else name
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val config = ViewConfiguration.get(context)
@@ -151,7 +171,7 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
 
     fun dock(value: Boolean, animate: Boolean) {
         tucked = value
-        contentDescription = if (value) "Tucked Navi button" else "Navi button"
+        updateDescription()
         val target = if (value) 1f else 0f
         morph?.cancel()
         if (animate && motionAllowed && target != amount) {
@@ -213,7 +233,8 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
     internal fun drawFace(canvas: Canvas) {
         // While the shape is still, its glass is a cached bitmap. Dragging and tucking reshape it every frame.
         val still = morph?.isRunning != true && (edgeAttachment == 0f || kotlin.math.abs(edgeAttachment) == 1f)
-        art.draw(canvas, width, height, amount, edgeAttachment, phase, pulse, isFocused && !isInTouchMode, glint, reuse = still)
+        art.draw(canvas, width, height, amount, edgeAttachment, phase, pulse, isFocused && !isInTouchMode, glint, reuse = still,
+            muted = microphoneMuted == true && !engaged && menuFace == null)
     }
 
     private fun track(event: MotionEvent) {
@@ -315,12 +336,15 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
+        fun label(gesture: Gesture) = gestures.getValue(gesture).let {
+            if (it == NaviAction.Microphone) microphoneLabel else it.label
+        }
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK,
-            if (tucked) "Restore button" else gestures.getValue(Gesture.SingleTap).label))
+            if (tucked) "Restore button" else label(Gesture.SingleTap)))
         if (hideButton != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_hide, "Hide button"))
         if (!tucked) {
-            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_double_tap, gestures.getValue(Gesture.DoubleTap).label))
-            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_hold, gestures.getValue(Gesture.Hold).label))
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_double_tap, label(Gesture.DoubleTap)))
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_hold, label(Gesture.Hold)))
             if (toggleTuck != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_tuck, "Tuck to edge"))
         }
     }

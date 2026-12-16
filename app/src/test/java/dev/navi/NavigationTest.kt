@@ -110,8 +110,8 @@ class NavigationTest {
         val prefs = mutablePreferencesOf(Keys.menuActions to setOf("back", "volume", "open_menu", "unknown"))
         assertEquals(listOf(NaviAction.Back, NaviAction.Volume), prefs.toSettings().menuActions)
         prefs[Keys.menuActions] = setOf("retired")
-        assertEquals(allMenuActions, prefs.toSettings().menuActions)
-        assertEquals(allMenuActions, emptyPreferences().toSettings().menuActions)
+        assertEquals(defaultMenuActions, prefs.toSettings().menuActions)
+        assertEquals(defaultMenuActions, emptyPreferences().toSettings().menuActions)
     }
 
     @Test fun menuSlotsRepairPartialLayoutsAndSwapWithoutLosingHiddenActions() {
@@ -141,7 +141,7 @@ class NavigationTest {
                 for ((slot, p) in left) {
                     assertEquals(where, MenuPoint(w - p.x, p.y), right[slot])
                     assertTrue("$where: $slot at $p is off screen", p.x in 26..w - 26 && p.y in 26..h - 26)
-                    // Eleven controls in a window only 184 dp tall fill a third row of the grid, a little past 310 dp.
+                    // Twelve controls in a window only 184 dp tall fill a third row of the grid, a little past 310 dp.
                     val reach = if (h < 200) 330L else 310L
                     assertTrue("$where: $slot at $p is out of reach", p.distanceSquared(MenuPoint(28, y)) in 52L * 52..reach * reach)
                     val spot = MenuSlots.spots.first { it.id == slot }
@@ -185,8 +185,8 @@ class NavigationTest {
     }
 
     @Test fun automaticFanOrdersEverySelectionAroundTheHubAndEditorStartsAtTheSameSpots() {
-        for (count in 1..allMenuActions.size) {
-            val actions = allMenuActions.takeLast(count)
+        for (count in 1..defaultMenuActions.size) {
+            val actions = defaultMenuActions.takeLast(count)
             val layout = MenuSlots.layout(actions, emptyMap())
             val spots = actions.map { a -> MenuSlots.spots.first { it.id == layout[a] } }
             assertEquals(spots.map { -it.down }, spots.reversed().map { it.down })
@@ -203,7 +203,7 @@ class NavigationTest {
             NaviAction.ControlCenter).forEach { assertTrue(dispatcher.run(it)) }
         assertEquals(listOf(6, 8, 9, 2, 4, 5), ids)
         // Panels and the menu are Navi's own. Android has no global action for them.
-        for (action in listOf(NaviAction.Volume, NaviAction.Brightness, NaviAction.Apps, NaviAction.OpenMenu))
+        for (action in listOf(NaviAction.Volume, NaviAction.Brightness, NaviAction.Apps, NaviAction.Microphone, NaviAction.OpenMenu))
             assertFalse(dispatcher.run(action))
         assertEquals(6, ids.size)
         assertFalse(NavigationDispatcher({ throw SecurityException() }, ids::add).run(NaviAction.Lock))

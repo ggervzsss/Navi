@@ -98,3 +98,29 @@ class DisplayBrightness(private val context: Context) {
         } catch (_: SecurityException) { "Settings access changed. Open Display settings." }
     }
 }
+
+/** Android's device-wide input mute. Never infer it from a saved preference or an app's call UI. */
+internal class Microphone(
+    private val readMute: () -> Boolean,
+    private val setMute: (Boolean) -> Unit
+) {
+    constructor(audio: AudioManager) : this({ audio.isMicrophoneMute }, { audio.isMicrophoneMute = it })
+
+    fun read(): Boolean? = try { readMute() } catch (_: RuntimeException) { null }
+
+    // Apply the action the user saw, so a concurrent mute cannot turn a Mute tap into Unmute.
+    fun toggle(shownMuted: Boolean?): String {
+        if (shownMuted == null) return "Microphone status unavailable."
+        val requested = !shownMuted
+        try {
+            if (readMute() != requested) setMute(requested)
+        } catch (_: RuntimeException) {
+            // A policy or device may reject the request. Only report a confirmed change.
+        }
+        return when (read()) {
+            null -> "Couldn’t confirm microphone status. Check your call."
+            requested -> if (requested) "Microphone muted for all apps" else "Device microphone unmuted"
+            else -> if (requested) "Couldn’t mute. Use your call’s mute button." else "Microphone is still muted. Check device settings."
+        }
+    }
+}

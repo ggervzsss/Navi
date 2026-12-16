@@ -27,10 +27,15 @@ enum class NaviAction(val key: String, override val label: String, val icon: Int
     Apps("favorites", "Apps", R.drawable.apps, "Opens the apps you chose in setup."),
     Screenshot("screenshot", "Screenshot", R.drawable.screenshot),
     Power("power", "Power", R.drawable.power, "Choose Power off or Restart in Android’s power menu. Available options depend on your device."),
-    Lock("lock", "Lock screen", R.drawable.lock, "Turns off the display and locks your device.")
+    Lock("lock", "Lock screen", R.drawable.lock, "Turns off the display and locks your device."),
+    Microphone("microphone", "Microphone", R.drawable.microphone,
+        "Mutes the microphone for all apps. It may stay muted after a call. Tap again to unmute.")
 }
 
 val allMenuActions = NaviAction.entries.filter { it != NaviAction.OpenMenu }
+
+// The original eleven leave one spot free for an optional control or app, including on upgrade.
+val defaultMenuActions = allMenuActions - NaviAction.Microphone
 
 /** Actions Android performs at once. The menu leaves the screen immediately so nothing covers the result. */
 val systemActions = setOf(NaviAction.Screenshot, NaviAction.Notifications, NaviAction.ControlCenter, NaviAction.Home,

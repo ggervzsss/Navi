@@ -6,6 +6,7 @@ import android.content.*
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.view.Display
+import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.UserManager
@@ -27,9 +28,10 @@ class NavigationAccessibilityService : AccessibilityService() {
     private var settings: UserSettings? = null
     private var receiverRegistered = false
     private val dispatcher by lazy { NavigationDispatcher(this) }
-    private val screen = object : BroadcastReceiver() {
+    private val systemChanges = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            reconcile()
+            if (intent.action == AudioManager.ACTION_MICROPHONE_MUTE_CHANGED) controller?.refreshMicrophone()
+            else reconcile()
         }
     }
 
@@ -43,13 +45,14 @@ class NavigationAccessibilityService : AccessibilityService() {
         val active = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = active
         val filter = IntentFilter().apply {
+            addAction(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED)
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_USER_UNLOCKED)
         }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screen, filter, RECEIVER_NOT_EXPORTED)
-        else registerReceiver(screen, filter)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(systemChanges, filter, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(systemChanges, filter)
         receiverRegistered = true
         app.backAvailable = dispatcher::backAvailable
         app.serviceConnected.value = true
@@ -147,7 +150,7 @@ class NavigationAccessibilityService : AccessibilityService() {
     override fun onDestroy() { disconnect(); super.onDestroy() }
 
     private fun disconnect() {
-        if (receiverRegistered) unregisterReceiver(screen)
+        if (receiverRegistered) unregisterReceiver(systemChanges)
         receiverRegistered = false
         scope?.cancel()
         scope = null

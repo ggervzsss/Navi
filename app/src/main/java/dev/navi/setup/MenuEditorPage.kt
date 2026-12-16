@@ -146,7 +146,13 @@ import dev.navi.overlay.ParticleGlass
                                 .heightIn(min = 56.dp).padding(horizontal = GroupInset, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 Icon(painterResource(action.icon), null, Modifier.size(24.dp), tint = tone)
-                                Text(action.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = tone)
+                                Column(Modifier.weight(1f)) {
+                                    Text(action.label, style = MaterialTheme.typography.bodyLarge, color = tone)
+                                    if (action == NaviAction.Microphone) {
+                                        Text(if (enabled) requireNotNull(action.detail) else "Menu full. Free a spot first.",
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                                 Checkbox(checked, onCheckedChange = null, enabled = enabled)
                             }
                         }

@@ -38,7 +38,8 @@ internal class ParticleGlass {
      * an ambient frame little more than the dashes and the rim. Leave it off while the shape is changing.
      */
     fun draw(canvas: Canvas, width: Int, height: Int, tuckProgress: Float, edge: Float,
-             phase: Float, pulse: Float, focus: Boolean, glint: Float = 0f, reuse: Boolean = false) {
+             phase: Float, pulse: Float, focus: Boolean, glint: Float = 0f, reuse: Boolean = false,
+             muted: Boolean = false) {
         if (width <= 0 || height <= 0) return
         if (reuse) {
             val key = (width.toLong() shl 48) or (height.toLong() shl 32) or
@@ -54,6 +55,7 @@ internal class ParticleGlass {
             val lens = Lens(tuckProgress, edge)
             if (!reuse) drawBackdrop(this, lens)
             drawLive(this, lens, phase, pulse, focus, glint)
+            if (muted) drawMuteLight(this, lens)
         }
     }
 
@@ -166,6 +168,21 @@ internal class ParticleGlass {
             paint.strokeWidth = 2f
             canvas.drawLine(grip, 21f, grip, 35f, paint)
         }
+    }
+
+    // Inset on the inward rim, sliding above the grip when tucked. Keep it out of the cached lens.
+    private fun drawMuteLight(canvas: Canvas, lens: Lens) = with(lens) {
+        val x = cx - side * (14f - 9f * tuck)
+        val y = 14f + tuck
+        paint.style = Paint.Style.FILL
+        paint.color = 0x35FF394C
+        canvas.drawCircle(x, y, 6f, paint)
+        paint.color = 0xD9FFFFFF.toInt()
+        canvas.drawCircle(x, y, 4.5f, paint)
+        paint.color = 0xFFE62940.toInt()
+        canvas.drawCircle(x, y, 3.6f, paint)
+        paint.color = 0x99FFFFFF.toInt()
+        canvas.drawCircle(x - 1f, y - 1.3f, 1f, paint)
     }
 
     private fun drawRim(canvas: Canvas, lens: Lens, glint: Float) = with(lens) {

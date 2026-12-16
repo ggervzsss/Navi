@@ -9,7 +9,9 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.os.Build
-import dev.navi.actions.allMenuActions
+import android.media.AudioManager
+import dev.navi.actions.Microphone
+import dev.navi.actions.defaultMenuActions
 import dev.navi.actions.NaviAction
 import dev.navi.actions.MenuItem
 import dev.navi.actions.AppLauncher
@@ -50,7 +52,9 @@ internal class OverlayController(
     private var button: NaviButton? = null
     private var fan: FanMenu? = null
     private var menuLayout = emptyMap<MenuItem, Int>()
-    private var menuActions: List<MenuItem> = allMenuActions
+    private var menuActions: List<MenuItem> = defaultMenuActions
+    private val microphone by lazy { Microphone(context.getSystemService(AudioManager::class.java)) }
+
     private var panel: ControlsPanel? = null
     private var apps: List<AppShortcut> = emptyList()
     private var position = Position()
@@ -115,6 +119,13 @@ internal class OverlayController(
         return Travel(0, top, maxOf(0, area.x - size), maxOf(top, area.y - size - top))
     }
 
+    fun refreshMicrophone() {
+        val anchor = button ?: return
+        val enabled = NaviAction.Microphone in menuActions || NaviAction.Microphone in anchor.gestures.values
+        anchor.microphoneMuted = if (enabled) microphone.read() else null
+        fan?.updateMicrophone()
+    }
+
     fun show(settings: UserSettings) {
         val saved = settings.position
         val savedApps = settings.apps
@@ -126,6 +137,7 @@ internal class OverlayController(
             fan?.setActions(menuActions)
         }
         button?.gestures = settings.gestures
+        refreshMicrophone()
         if (apps != savedApps) {
             apps = savedApps
             panel?.appsChanged()
@@ -176,6 +188,7 @@ internal class OverlayController(
         place()
         wm.addView(view, buttonParams)
         button = view
+        refreshMicrophone()
         view.setOnApplyWindowInsetsListener { v, insets ->
             if (dragBounds == null) v.post { if (button === v) place() }
             insets
@@ -250,6 +263,7 @@ internal class OverlayController(
         dismissMenu(false, animate = true)
         // Keep a folded fan only through its exit animation, never for the entire idle session.
         if (closing is FanMenu) finishClosing()
+        refreshMicrophone()
         val menu = newFan(anchor)
         menu.enter(anchor.motionAllowed)
         wm.addView(menu, params(-1, -1, true).apply { title = "Navi controls" })
@@ -284,6 +298,11 @@ internal class OverlayController(
             NaviAction.Volume -> openPanel(ControlPage.Media)
             NaviAction.Brightness -> openPanel(ControlPage.Brightness)
             NaviAction.Apps -> openPanel(ControlPage.Apps)
+            NaviAction.Microphone -> {
+                val message = microphone.toggle(button?.microphoneMuted)
+                refreshMicrophone()
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
             NaviAction.Screenshot -> captureScreen()
             else -> navigate(action)
         }

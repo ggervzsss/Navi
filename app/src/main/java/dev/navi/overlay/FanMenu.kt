@@ -182,6 +182,15 @@ internal class FanMenu(
             discs[action] = disc
             addView(target, index, LayoutParams(diameter, diameter))
         }
+        updateMicrophone()
+    }
+
+    fun updateMicrophone() {
+        val target = targets[NaviAction.Microphone] ?: return
+        target.setImageResource(if (anchor.microphoneMuted == true) R.drawable.microphone_muted else R.drawable.microphone)
+        target.contentDescription = anchor.microphoneLabel
+        target.tooltipText = anchor.microphoneLabel
+        if (selected == NaviAction.Microphone) caption.text = anchor.microphoneLabel
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -416,7 +425,7 @@ internal class FanMenu(
         selected = next
         next?.let { glow(it, 1f) }
         invalidate()
-        caption.text = next?.label
+        caption.text = targets[next]?.contentDescription
         caption.visibility = if (next == null) INVISIBLE else VISIBLE
         requestLayout()
         // A finger resting on volume or brightness can adjust it without lifting.

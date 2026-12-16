@@ -13,11 +13,12 @@ import org.junit.runner.RunWith
 class ParticleGlassTest {
     private val art = ParticleGlass()
 
-    private fun render(edge: Float, tucked: Boolean, cached: Boolean, background: Int = Color.TRANSPARENT) =
+    private fun render(edge: Float, tucked: Boolean, cached: Boolean, background: Int = Color.TRANSPARENT,
+        muted: Boolean = false) =
         createBitmap(168, 168).also {
             it.eraseColor(background)
             art.draw(Canvas(it), it.width, it.height, if (tucked) 1f else 0f, edge,
-                phase = 0f, pulse = 0f, focus = false, reuse = cached)
+                phase = 0f, pulse = 0f, focus = false, reuse = cached, muted = muted)
         }
 
     @Test fun lensStaysTranslucentEvenWithTheEdgeBacking() {
@@ -44,6 +45,17 @@ class ParticleGlassTest {
                 val alpha = Color.alpha(handle.getPixel(150, y))
                 val expected = if (y < 6) 0 else 48
                 assertTrue("Handle alpha at y=$y was $alpha (cached=$cached)", alpha == expected)
+            }
+        }
+    }
+
+    @Test fun muteIndicatorFollowsTheLensAndClearsWithoutRebuildingTheGlass() {
+        for (edge in listOf(-1f, 1f)) for (tucked in listOf(false, true)) {
+            val x = 84 + edge.toInt() * (if (tucked) 57 else -42)
+            val y = if (tucked) 45 else 42
+            for (muted in listOf(false, true, false)) {
+                val pixel = render(edge, tucked, cached = true, muted = muted).getPixel(x, y)
+                assertTrue((Color.red(pixel) - Color.green(pixel) > 120) == muted)
             }
         }
     }

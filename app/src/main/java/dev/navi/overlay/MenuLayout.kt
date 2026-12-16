@@ -25,7 +25,7 @@ internal object MenuSlots {
         listOf(0, 1, 4, 8, 10, 13, 12), listOf(0, 1, 4, 5, 11, 10, 13, 12),
         listOf(0, 1, 4, 5, 8, 11, 10, 13, 12), listOf(0, 1, 4, 3, 5, 11, 9, 10, 13, 12),
         listOf(0, 1, 4, 3, 5, 8, 11, 9, 10, 13, 12),
-        // Keep the default eleven in place when the first app fills the empty inner spot.
+        // Keep the default eleven in place when the optional control or app fills the empty inner spot.
         listOf(0, 1, 4, 3, 5, 8, 11, 9, 10, 13, 12, 7))
     val defaults: Map<MenuItem, Int> = allMenuActions.zip(byCount[allMenuActions.size]).toMap()
 
@@ -87,8 +87,11 @@ internal fun fitMenuSlots(slots: List<Int>, hub: MenuPoint, right: Boolean, widt
 
     // At corners prefer other spokes. A compact grid supplies room on especially short displays.
     val grid = buildList {
-        for (col in 0..slots.size) for (row in -slots.size..slots.size) {
-            val p = point(col * spacing, row * spacing)
+        // A partial row at the top or bottom can fit between the arc and the edge. Use it
+        // before stretching a full menu another column away from the thumb.
+        val rows = (-slots.size..slots.size).map { it * spacing } + listOf(radius - hub.y, height - radius - hub.y)
+        for (col in 0..slots.size) for (offset in rows) {
+            val p = point(col * spacing, offset)
             if (fits(p) && apart(p, hub)) add(p)
         }
     }

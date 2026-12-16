@@ -8,6 +8,7 @@ import dev.navi.actions.Gesture
 import dev.navi.actions.NaviAction
 import dev.navi.actions.allMenuActions
 import dev.navi.actions.defaultGestures
+import dev.navi.actions.defaultMenuActions
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.map
@@ -19,7 +20,7 @@ data class UserSettings(
     val showButton: Boolean = true, val position: Position = Position(), val consent: Boolean = false,
     val apps: List<AppShortcut> = emptyList(), val reduceMotion: Boolean = false,
     val gestures: Map<Gesture, NaviAction> = defaultGestures,
-    val menuActions: List<MenuItem> = allMenuActions,
+    val menuActions: List<MenuItem> = defaultMenuActions,
     val menuLayout: Map<MenuItem, Int> = emptyMap()
 )
 
@@ -56,9 +57,9 @@ internal object Keys {
 
 private fun Preferences.menuItems(): List<MenuItem> {
     val keys = this[Keys.menuActions]
-    val builtIns = allMenuActions.filter { keys == null || it.key in keys }
+    val builtIns = if (keys == null) defaultMenuActions else allMenuActions.filter { it.key in keys }
     val shortcuts = decodeApps(this[Keys.shortcuts].orEmpty()).take(MenuSlots.slots.size - builtIns.size)
-    return (builtIns + shortcuts).ifEmpty { allMenuActions }
+    return (builtIns + shortcuts).ifEmpty { defaultMenuActions }
 }
 
 private fun Preferences.menuPositions(items: List<MenuItem>): Map<MenuItem, Int> {
@@ -95,7 +96,7 @@ internal fun MutablePreferences.putMenu(actions: List<MenuItem>, layout: Map<Men
     val shortcuts = actions.filterIsInstance<AppShortcut>()
     require(actions.size in 1..MenuSlots.slots.size && builtIns.all { it in allMenuActions })
     require(builtIns.distinct().size == builtIns.size && shortcuts.distinctBy { it.id }.size == shortcuts.size)
-    if (builtIns.size == allMenuActions.size) remove(Keys.menuActions)
+    if (builtIns == defaultMenuActions) remove(Keys.menuActions)
     else this[Keys.menuActions] = builtIns.mapTo(mutableSetOf()) { it.key }
     if (shortcuts.isEmpty()) remove(Keys.shortcuts) else this[Keys.shortcuts] = encodeApps(shortcuts)
 

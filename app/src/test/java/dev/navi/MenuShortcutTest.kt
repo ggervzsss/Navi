@@ -12,21 +12,21 @@ class MenuShortcutTest {
 
     @Test fun shortcutsAreExplicitAndIndependentOfTheAppsPanel() {
         val prefs = mutablePreferencesOf(Keys.apps to encodeApps(apps))
-        assertEquals(allMenuActions, prefs.toSettings().menuActions)
+        assertEquals(defaultMenuActions, prefs.toSettings().menuActions)
         prefs.putMenu(listOf(apps[3], apps[0]), emptyMap())
         val saved = prefs.toSettings()
         assertEquals(listOf(apps[3], apps[0]), saved.menuActions)
         assertTrue(saved.menuLayout.isEmpty())
-        prefs.putMenu(allMenuActions, emptyMap())
-        assertEquals(allMenuActions, prefs.toSettings().menuActions)
+        prefs.putMenu(defaultMenuActions, emptyMap())
+        assertEquals(defaultMenuActions, prefs.toSettings().menuActions)
         assertEquals(apps, prefs.toSettings().apps)
         assertFalse(Keys.shortcuts in prefs)
     }
 
     @Test fun firstShortcutFitsWithoutMovingControlsAndCanSwapWithAnyAction() {
-        val items = allMenuActions + apps.first()
+        val items = defaultMenuActions + apps.first()
         val layout = MenuSlots.layout(items, emptyMap())
-        assertEquals(MenuSlots.defaults, layout.filterKeys { it is NaviAction })
+        assertEquals(MenuSlots.defaults.filterKeys { it in defaultMenuActions }, layout.filterKeys { it is NaviAction })
         assertEquals(7, layout[apps.first()])
         val swapped = MenuSlots.move(layout, apps.first(), 8)
         val prefs = mutablePreferencesOf()
@@ -42,7 +42,7 @@ class MenuShortcutTest {
         val prefs = mutablePreferencesOf()
         var saved = MenuSlots.move(MenuSlots.defaults, NaviAction.Home, 7)
         for (count in (1..12) + (11 downTo 1)) {
-            val items = allMenuActions.take(12 - count) + apps.take(count)
+            val items = defaultMenuActions.take(12 - count) + apps.take(count)
             prefs.putMenu(items, saved)
             val settings = prefs.toSettings()
             assertEquals(items, settings.menuActions)
@@ -55,9 +55,9 @@ class MenuShortcutTest {
     @Test fun malformedOrExcessShortcutRecordsCannotOverflowTheBoard() {
         val prefs = mutablePreferencesOf(Keys.shortcuts to "bad\n" + encodeApps(apps + apps),
             Keys.shortcutSlots to setOf("bad", "${apps.first().id}|999"))
-        assertEquals(allMenuActions + apps.first(), prefs.toSettings().menuActions)
+        assertEquals(defaultMenuActions + apps.first(), prefs.toSettings().menuActions)
         assertTrue(prefs.toSettings().menuLayout.isEmpty())
-        assertThrows(IllegalArgumentException::class.java) { prefs.putMenu(allMenuActions + apps, emptyMap()) }
+        assertThrows(IllegalArgumentException::class.java) { prefs.putMenu(defaultMenuActions + apps, emptyMap()) }
         assertThrows(IllegalArgumentException::class.java) {
             prefs.putMenu(listOf(apps.first(), apps.first().copy(label = "Renamed")), emptyMap())
         }
