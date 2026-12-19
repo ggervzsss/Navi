@@ -33,15 +33,18 @@ The button dims at rest. Its particles drift at about six frames per second and 
 
 Tap **Add to Quick Settings** in setup and confirm the Android prompt. If the phone doesn’t offer a prompt, open Quick Settings, tap **Edit** and add **Navi**. The debug app has a separate **Navi Debug** tile.
 
-- **On** means the button or tucked tab is visible. Tap the tile to pause it. **Paused** stays hidden across restarts until you tap again. Both the tile and setup save the same choice. Pausing removes the overlay and keeps accessibility access enabled.
-- An **exclamation mark** on the tile means the button needs attention. **Disconnected** means Android still lists Navi as enabled, but the service isn’t connected. Tap the tile to give Android a chance to reconnect. If it stays disconnected, use **Open Accessibility settings** in setup and switch Navi off, wait a few seconds and switch it back on. **Button unavailable** means the service is connected and Navi can retry creating its window.
-- **Not enabled** opens setup so you can review the disclosure and enable access. After an explicit Force Stop, open Navi from the launcher and check access.
+The tile follows Android’s accessibility switch. **On** means Navi has access, even if you used **Hide button** in setup or the service is disconnected.
 
-While disconnected, setup can show the last exit time and reason Android recorded for Navi on Android 11 and later. That record may describe a previous session. Navi keeps this information on the phone. Android controls when the accessibility service binds and may delay a restart even after a tile tap.
+1. Unlock the phone and tap the active tile. Confirm the tile turns off and the floating button disappears. If a particular app requires accessibility to be off, check that **Navi** is off in Android Accessibility settings before opening it. Other enabled services and the app’s own checks may still affect access.
+2. Tap again to restore the button at its saved position. With the optional grant below, Navi restores its service and checks that the button can navigate. Otherwise, setup opens so you can enable the service manually.
 
-### Optional one-tap recovery
+The tile can only restore access that you turned off with the tile. First use and disabling Navi directly in Android Settings require manual setup. After a Force Stop, open Navi from the launcher.
 
-On a personal installation, you can give Navi the broad `WRITE_SECURE_SETTINGS` permission through ADB. This grant allows changes to protected Android settings, so grant it only to a build you trust. Navi uses it only after you tap its Quick Settings tile to recover an already enabled service. You still need to accept the disclosure and enable Navi yourself. Without this grant the tile keeps its normal pause, resume and manual recovery behavior.
+**Disconnected** in setup means Android lists Navi as enabled but the service hasn’t connected. **Button unavailable** means the service has no usable button. Try **Retry button** when available, or switch the tile off and back on. If that fails, open Accessibility settings, switch Navi off, wait a few seconds and switch it back on. On Android 11 and later, setup can show a previous exit time and reason. This diagnostic stays on the phone.
+
+### Optional one-tap restoration
+
+The broad `WRITE_SECURE_SETTINGS` permission allows changes to protected Android settings. Grant it only to a personal build you trust. Navi uses it for its own accessibility entry when you tap the tile.
 
 With the phone connected, set `SERIAL` to its current serial from `adb devices -l`. Use `app.navi.android.debug` in place of `app.navi.android` for Navi Debug. Each app needs its own grant.
 
@@ -49,7 +52,7 @@ With the phone connected, set `SERIAL` to its current serial from `adb devices -
 adb -s "$SERIAL" shell pm grant app.navi.android android.permission.WRITE_SECURE_SETTINGS
 ```
 
-Reopen setup and look for **One-tap recovery** under **Accessibility**. If the tile shows an exclamation mark, unlock the phone and tap it once. Navi first tries to restore the button. If needed, it briefly removes its own entry from the enabled accessibility services, reads the list again and puts its entry back. It checks that the button stays visible and Android reports Back as available. It tries up to three cycles. If recovery fails, setup opens with instructions. If the process stops or the grant is revoked during the brief interval when the service is off, you may need to enable Navi again manually.
+Reopen setup and look for **Quick Settings switch** under **Accessibility**. During **Reconnecting Navi**, Android binds the service and Navi checks that Back is available. If needed, Navi retries up to three times, reading the latest service list before restoring its entry. If recovery fails, setup opens. If the process stops or the grant is revoked mid-recovery, you may need to enable Navi manually.
 
 To return to manual recovery, revoke the grant while no recovery is running.
 

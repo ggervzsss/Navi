@@ -22,7 +22,8 @@ data class UserSettings(
     val gestures: Map<Gesture, NaviAction> = defaultGestures,
     val menuActions: List<MenuItem> = defaultMenuActions,
     val menuLayout: Map<MenuItem, Int> = emptyMap(),
-    val showRecents: Boolean = false
+    val showRecents: Boolean = false,
+    val offFromTile: Boolean = false
 )
 
 // Each line preserves the order. App labels may themselves contain punctuation or line breaks.
@@ -49,6 +50,7 @@ internal object Keys {
     // Named for the favorites list it replaced, so chosen apps survive the upgrade.
     val apps = stringPreferencesKey("ordered_favorites")
     val shown = booleanPreferencesKey("show_button")
+    val offFromTile = booleanPreferencesKey("off_from_tile")
     val tucked = booleanPreferencesKey("tucked")
     val reduceMotion = booleanPreferencesKey("reduce_motion")
     val showRecents = booleanPreferencesKey("show_recent_apps")
@@ -79,6 +81,7 @@ internal fun Preferences.toSettings(): UserSettings {
     val items = menuItems()
     return UserSettings(
         showButton = this[Keys.shown] ?: true,
+        offFromTile = this[Keys.offFromTile] ?: false,
         position = Position(this[Keys.right] ?: true, this[Keys.fraction]?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.68f,
             this[Keys.tucked] ?: false),
         reduceMotion = this[Keys.reduceMotion] ?: false,
@@ -133,6 +136,7 @@ class SettingsRepository(context: Context) {
         val key = Keys.gestures.getValue(gesture)
         store.edit { if (action == gesture.default) it.remove(key) else it[key] = action.key }
     }
+    suspend fun markTileOff(value: Boolean) { store.edit { it[Keys.offFromTile] = value } }
     suspend fun show(value: Boolean) { store.edit { it[Keys.shown] = value } }
     suspend fun reduceMotion(value: Boolean) { store.edit { it[Keys.reduceMotion] = value } }
     suspend fun showRecents(value: Boolean) { store.edit { it[Keys.showRecents] = value } }

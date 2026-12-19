@@ -7,13 +7,13 @@ Navi puts common Android actions within thumb reach. A person using a large phon
 - **Learn locally.** The practice button in setup demonstrates the assigned gestures without navigating away. Android grants accessibility access after the user reviews the disclosure and enables the service.
 - **Choose the shortest path.** Tap for Back, double-tap for Android’s overview or hold for the menu. Each gesture can run a different built-in action. A user can tap a menu item or slide to it and lift.
 - **Keep app lists independent.** Direct shortcuts share 12 spots with actions. The Apps panel holds a separately ordered list. The optional recent apps list uses the opposite edge and leaves the saved layout alone.
-- **Keep control of the device.** Pausing hides the overlay while preserving the service setting. A disabled service stays disabled. The tile can help recover a disconnected service.
+- **Keep control of the device.** Pausing hides the overlay while preserving the service setting. The tile turns the service off. With the optional grant, a second tap can restore access after a tile shutdown. First use and manual revocation still require Android Settings.
 
 ## Data and permissions
 
 Navi stores preferences locally and has no internet permission. The [accessibility service](app/src/main/res/xml/service.xml) cannot read window content. Android handles screenshots. Microphone mute is device-wide and may outlast a call. Navi does not record audio.
 
-Direct brightness control needs Modify system settings. The optional recent apps list checks the last 24 hours locally with Usage Access and saves no usage history. One-tap recovery uses a separate, optional ADB grant. The [guide](documents/Guide.md) explains how to use these features and their fallbacks.
+Direct brightness control needs Modify system settings. The optional recent apps list checks the last 24 hours locally with Usage Access and saves no usage history. One-tap restoration uses a separate, optional ADB grant. The [guide](documents/Guide.md) explains how to use these features and their fallbacks.
 
 ## Project references
 

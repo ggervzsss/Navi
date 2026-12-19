@@ -17,6 +17,8 @@ class NaviApp : Application() {
     }
 
     // A stale binding on XOS can still display a window but expose no navigation actions.
+    internal var disableService: (() -> Unit)? = null
+    internal var restoringService = false
     internal var backAvailable: (() -> Boolean)? = null
     internal fun usableButton() = buttonVisible.value && backAvailable?.invoke() == true
 

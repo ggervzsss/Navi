@@ -112,8 +112,8 @@ import dev.navi.overlay.NaviButton
                     if (state.recoveryGranted) {
                         RowDivider()
                         Column(Modifier.padding(horizontal = GroupInset, vertical = 14.dp)) {
-                            Text("One-tap recovery", style = MaterialTheme.typography.titleMedium)
-                            Text("If the button disappears, tap the tile with the exclamation mark. The ADB grant lets Navi restart its own enabled accessibility service.",
+                            Text("Quick Settings switch", style = MaterialTheme.typography.titleMedium)
+                            Text("Tap the tile to turn off Navi’s accessibility service and button. Tap again to restore both. Hide button keeps the service on.",
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -281,8 +281,10 @@ import dev.navi.overlay.NaviButton
         Spacer(Modifier.height(10.dp))
         val name = stringResource(R.string.app_name)
         val body = when (mode) {
-            ButtonState.Disabled, ButtonState.Checking -> "Allow accessibility access to navigate across apps. Navi doesn’t read your screen."
-            ButtonState.Paused -> "Your button is hidden. Tap the $name tile or Show button to resume."
+            ButtonState.Disabled, ButtonState.Checking -> if (state.settings?.offFromTile == true && state.recoveryGranted)
+                "Navi is off. Tap the $name tile to restore accessibility access and the floating button."
+            else "Allow accessibility access to navigate across apps. Navi doesn’t read your screen."
+            ButtonState.Paused -> "The accessibility service is still on. Tap Show button to resume or use the tile to turn Navi off."
             ButtonState.Disconnected -> "Access is on, but the service is disconnected. If the button stays hidden, open Accessibility, select $name, turn it off, wait a few seconds and turn it back on."
             ButtonState.Missing -> "Android hasn’t displayed the button. Try again. If it stays hidden, switch $name off in Accessibility, wait a few seconds and switch it back on."
             ButtonState.On -> if (state.settings?.position?.tucked == true)

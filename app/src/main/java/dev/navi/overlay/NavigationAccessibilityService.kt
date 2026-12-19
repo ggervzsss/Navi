@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import dev.navi.NaviApp
+import dev.navi.accessEnabled
 import dev.navi.R
 import dev.navi.actions.NavigationDispatcher
 import dev.navi.preferences.UserSettings
@@ -54,6 +55,7 @@ class NavigationAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(systemChanges, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(systemChanges, filter)
         receiverRegistered = true
+        app.disableService = ::disableSelf
         app.backAvailable = dispatcher::backAvailable
         app.serviceConnected.value = true
         active.launch {
@@ -64,7 +66,14 @@ class NavigationAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        active.launch { app.settings.settings.collect { settings = it; reconcile() } }
+        active.launch {
+            app.settings.settings.collect { saved ->
+                settings = saved
+                reconcile()
+                // A manual enable also consumes a previous tile-off request.
+                if (saved.offFromTile && app.accessEnabled()) app.settings.markTileOff(false)
+            }
+        }
     }
 
     private fun unlocked() = getSystemService(PowerManager::class.java).isInteractive &&
@@ -156,6 +165,7 @@ class NavigationAccessibilityService : AccessibilityService() {
         scope = null
         settings = null
         clearOverlay()
+        app.disableService = null
         app.backAvailable = null
         app.serviceConnected.value = false
     }

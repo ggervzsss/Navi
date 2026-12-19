@@ -3,9 +3,8 @@ package dev.navi
 import android.content.Intent
 import android.os.Bundle
 import android.content.Context
-import android.view.Gravity
-import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.LinearLayout
+import android.view.View
+import kotlinx.coroutines.flow.first
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -25,7 +24,7 @@ class RecoveryActivity : ComponentActivity() {
             private set
 
         fun start(app: NaviApp) {
-            if (result == null) result = viewModelScope.async { app.recovery().run() }
+            if (result == null) result = viewModelScope.async { app.restoreFromTile() }
         }
     }
 
@@ -36,17 +35,14 @@ class RecoveryActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setFinishOnTouchOutside(false)
-        val padding = (20 * resources.displayMetrics.density).toInt()
-        setContentView(LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(padding, padding, padding, padding)
-            addView(ProgressBar(context), padding * 2, padding * 2)
-            addView(TextView(context).apply {
-                text = getString(R.string.reconnecting, getString(R.string.app_name))
-                textSize = 16f
-                setPadding(padding, 0, 0, 0)
-            }, WRAP_CONTENT, WRAP_CONTENT)
-        })
+        setContentView(R.layout.recovery)
+        findViewById<TextView>(R.id.status).text = getString(R.string.reconnecting, getString(R.string.app_name))
+        lifecycleScope.launch {
+            if (!(application as NaviApp).settings.settings.first().reduceMotion &&
+                android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                findViewById<ProgressBar>(R.id.progress).visibility = View.VISIBLE
+            }
+        }
         // A rotation keeps the same request. Process recreation must not start another one.
         if (savedInstanceState == null) model.start(application as NaviApp)
         lifecycleScope.launch {

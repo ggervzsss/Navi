@@ -6,11 +6,20 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.service.quicksettings.PendingIntentActivityWrapper
 import androidx.core.service.quicksettings.TileServiceCompat
+import dev.navi.preferences.UserSettings
 import dev.navi.setup.SetupActivity
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-/** Let System UI bind each time the shade opens, including after an unexpected process exit. */
+internal enum class TileAction { Disable, Restore, Setup }
+
+internal fun tileAction(saved: UserSettings, enabled: Boolean, granted: Boolean) = when {
+    enabled -> TileAction.Disable
+    saved.consent && saved.offFromTile && granted -> TileAction.Restore
+    else -> TileAction.Setup
+}
+
+/** The tile represents Android access, even when setup has hidden just the button. */
 class NaviTileService : TileService() {
     private val app get() = application as NaviApp
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -21,17 +30,23 @@ class NaviTileService : TileService() {
         super.onStartListening()
         listening?.cancel()
         listening = scope.launch {
-            combine(app.settings.settings, app.serviceConnected, app.buttonVisible) { settings, connected, visible ->
-                buttonState(settings, app.accessEnabled(), connected, visible && app.usableButton())
-            }.distinctUntilChanged().collect { mode ->
+            combine(app.settings.settings, app.accessChanges(), app.serviceConnected, app.buttonVisible) {
+                saved, enabled, connected, visible ->
+                val status = when {
+                    !enabled && saved.offFromTile -> "Off"
+                    !enabled -> "Not enabled"
+                    !saved.consent -> "Review access"
+                    !saved.showButton -> "On · Button hidden"
+                    !connected || !visible || !app.usableButton() -> "On · Button unavailable"
+                    else -> "On"
+                }
+                enabled to status
+            }.distinctUntilChanged().collect { (enabled, status) ->
                 qsTile?.apply {
                     label = getString(R.string.app_name)
-                    state = if (mode == ButtonState.On) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-                    // XOS can show the icon alone, with no label or subtitle.
-                    val recovery = mode == ButtonState.Disconnected || mode == ButtonState.Missing
-                    icon = Icon.createWithResource(this@NaviTileService,
-                        if (recovery) R.drawable.navi_tile_recovery else R.drawable.navi_tile)
-                    subtitle = mode.status
+                    state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+                    icon = Icon.createWithResource(this@NaviTileService, R.drawable.navi_tile)
+                    subtitle = status
                     contentDescription = "$label, $subtitle"
                     updateTile()
                 }
@@ -50,28 +65,17 @@ class NaviTileService : TileService() {
     }
 
     private fun toggle() {
-        if (click?.isActive == true) return
+        if (click?.isActive == true || app.restoringService) return
         click = scope.launch {
             val saved = app.settings.settings.first()
-            when (buttonState(saved, app.accessEnabled(), app.serviceConnected.value, app.buttonVisible.value)) {
-                ButtonState.On -> if (app.usableButton()) app.settings.show(false) else recover()
-                ButtonState.Paused -> {
-                    app.settings.show(true)
-                    recover()
-                }
-                ButtonState.Missing, ButtonState.Disconnected -> recover()
-                ButtonState.Disabled, ButtonState.Checking -> openSetup()
+            if (isLocked) return@launch
+            when (tileAction(saved, app.accessEnabled(), app.canRecover())) {
+                TileAction.Disable -> if (!app.turnOffFromTile()) openSetup()
+                TileAction.Restore -> launchFromTile(Intent(this@NaviTileService, RecoveryActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                TileAction.Setup -> openSetup()
             }
         }
-    }
-
-    private suspend fun recover() {
-        app.retryOverlay.tryEmit(Unit)
-        withTimeoutOrNull(700) { app.buttonVisible.first { it } }
-        if (app.usableButton()) return
-        if (!app.canRecover() || !app.accessEnabled()) return openSetup()
-        // Keep the process in the foreground through both writes, even when System UI unbinds the tile.
-        launchFromTile(Intent(this, RecoveryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun openSetup() {

@@ -1,5 +1,9 @@
 <resources>
     <style name="RecoveryTheme" parent="android:style/Theme.Material.Light.Dialog.NoActionBar">
         <item name="android:colorAccent">@color/primary</item>
+        <item name="android:windowBackground">@drawable/recovery_panel</item>
+        <item name="android:backgroundDimAmount">0.26</item>
+        <item name="android:windowMinWidthMinor">0%</item>
+        <item name="android:windowMinWidthMajor">0%</item>
     </style>
 </resources>

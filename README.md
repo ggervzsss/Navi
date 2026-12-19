@@ -1,4 +1,4 @@
-# Navi 1.7.0
+# Navi 1.8.0
 
 Navi is an offline Android app for one-handed navigation. Tap the floating button to go back, double-tap for Recent apps or hold for controls. Change each gesture in setup. Drag the button to either edge or tuck it away until you need it.
 
@@ -6,7 +6,7 @@ Navi is an offline Android app for one-handed navigation. Tap the floating butto
 
 ## Version history
 
-**1.7.0 (17)** adds an optional [recent apps list](documents/Guide.md#recent-apps-list). With Usage Access, tap or slide to launch one of up to five recent apps. The menu keeps all 12 spots for actions and shortcuts.
+**1.8.0 (18)** lets you turn off Navi’s accessibility service and floating button together from [Quick Settings](documents/Guide.md#quick-settings-and-recovery). With the optional ADB grant, tap again to restore both. Setup still lets you hide just the button.
 
 The animated splash marks **1.0.0**, when Navi entered regular personal use. The table dates are from December 2026. Version links open the checks for that milestone. All recorded times use Manila time (UTC+08:00).
 
@@ -14,6 +14,7 @@ The original APKs from the first handoff through the initial recent apps review 
 
 | Version | Code | Date | What changed |
 | --- | ---: | --- | --- |
+| [1.8.0](verification/1.8.0.md) | 18 | 19 Dec | Turn accessibility and the floating button off and back on from the tile. |
 | [1.7.0](verification/1.7.0.md) | 17 | 19 Dec | Switch to a recent app from the opposite edge without using a menu spot. |
 | [1.6.0](verification/1.6.0.md) | 16 | 17 Dec | Add an optional device-wide microphone toggle with a mute indicator. |
 | [1.5.0](verification/1.5.0.md) | 15 | 16 Dec | Launch apps directly from the fan without changing the Apps panel. |
@@ -50,7 +51,7 @@ Release signing uses a private PKCS12 keystore at `~/.config/navi/release.p12` (
 Open Navi and try the practice button. Choose **Enable in Android Settings**, review the disclosure and enable the matching service. Return to Navi and check for **On**.
 
 - [First use and Quick Settings](documents/Guide.md#first-use) covers hiding, pausing and restoring the button.
-- [Recovery](documents/Guide.md#quick-settings-and-recovery) explains disconnected services, optional one-tap recovery and Infinix behavior.
+- [Recovery](documents/Guide.md#quick-settings-and-recovery) explains the optional ADB grant, manual recovery and Infinix behavior.
 - [Menu and shortcuts](documents/Guide.md#customize-the-menu) explains the 12 menu spots and the separate Apps panel.
 - [Device controls](documents/Guide.md#device-controls) covers microphone mute, volume, brightness, screenshots and system actions.
 
@@ -64,7 +65,7 @@ Run the [build and smoke checks](verification/ACCEPTANCE.md) from the project ro
 - [SettingsRepository](app/src/main/java/dev/navi/preferences/SettingsRepository.kt) saves preferences on the device.
 - [Overlay](app/src/main/java/dev/navi/overlay) owns the accessibility service, floating views, gestures and placement.
 - [Actions](app/src/main/java/dev/navi/actions) handles navigation, app launches, recent apps and device controls.
-- [Quick Settings](app/src/main/java/dev/navi/NaviTileService.kt) shares the button state with setup and offers [service recovery](app/src/main/java/dev/navi/ServiceRecovery.kt).
+- [Quick Settings](app/src/main/java/dev/navi/NaviTileService.kt) tracks the accessibility switch and offers [service recovery](app/src/main/java/dev/navi/ServiceRecovery.kt).
 
 ## Implementation and distribution
 

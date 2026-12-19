@@ -3,6 +3,7 @@ package dev.navi.setup
 import dev.navi.buttonState
 import dev.navi.canRecover
 import dev.navi.accessEnabled
+import dev.navi.accessChanges
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.navi.NaviApp
@@ -23,7 +24,7 @@ data class SetupState(val settings: UserSettings? = null, val enabled: Boolean =
 }
 
 class SetupViewModel(private val app: NaviApp) : ViewModel() {
-    private val access = MutableStateFlow(false to false)
+    private val access = app.accessChanges().map { it to app.canRecover() }
     private val exit = MutableStateFlow<String?>(null)
     val state = combine(app.settings.settings, access, app.serviceConnected, app.buttonVisible, exit) { settings, access, connected, visible, diagnostic ->
         SetupState(settings, access.first, connected, visible && app.usableButton(), diagnostic, access.second)
@@ -48,8 +49,7 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
     }
 
     fun refresh() {
-        access.value = app.accessEnabled() to app.canRecover()
-        if (access.value.first && !app.serviceConnected.value) {
+        if (app.accessEnabled() && !app.serviceConnected.value) {
             viewModelScope.launch { exit.value = withContext(Dispatchers.IO) { lastExit(app) } }
         }
     }
