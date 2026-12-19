@@ -23,6 +23,7 @@ import dev.navi.actions.RecoveryMode
 import dev.navi.actions.supportsRecentsRecovery
 import dev.navi.actions.unchangedForeground
 import dev.navi.actions.recoverRecents
+import dev.navi.actions.automaticSwipeReady
 import android.os.SystemClock
 import dev.navi.preferences.UserSettings
 import kotlinx.coroutines.*
@@ -155,7 +156,23 @@ class NavigationAccessibilityService : AccessibilityService() {
             start = System.currentTimeMillis()
         }
         log.result(source, start, result)
-        if (result == ActionResult.Accepted && canSwipe()) {
+        if (result == ActionResult.Accepted && mode == RecoveryMode.AutoSwipe) {
+            val accepted = SystemClock.elapsedRealtime()
+            val overlay = controller ?: return@launch
+            fun eligible() = controller === overlay && log.recovery.value == mode &&
+                app.buttonVisible.value && unlocked() && overlay.canSwipeRecents()
+            if (!eligible() || !overlay.watchOutsideTouches(true)) return@launch
+            val ready = try {
+                automaticSwipeReady(::eligible, { SystemClock.elapsedRealtime() - accepted },
+                    { unchangedForeground(start) })
+            } finally {
+                overlay.watchOutsideTouches(false)
+            }
+            val now = System.currentTimeMillis()
+            if (ready && now - start in 2100L..2400L && eligible()) {
+                log.result("$source automatic swipe", now, swipeRecents(log::record))
+            }
+        } else if (result == ActionResult.Accepted && canSwipe()) {
             val accepted = SystemClock.elapsedRealtime()
             delay(500)
             val candidate = unchangedForeground(start)

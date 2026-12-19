@@ -78,9 +78,27 @@ internal suspend fun recoverRecents(
     if (elapsed() in 850L..1100L && allowed()) retry()
 }
 
-internal enum class RecoveryMode { Off, Retry, Swipe }
+internal enum class RecoveryMode { Off, Retry, Swipe, AutoSwipe }
 
-// An accepted toggle can arm exactly one deliberate repeat. Never send a swipe on a timer.
+// The HOT 70 can take 1.8 s to settle on Recents. Allow a margin, then
+// abandon the attempt if a slow read or stalled main thread made it stale.
+internal suspend fun automaticSwipeReady(
+    allowed: () -> Boolean, elapsed: () -> Long, foreground: suspend () -> String?,
+    wait: suspend (Long) -> Unit = { delay(it) }
+): Boolean {
+    var original: String? = null
+    for (target in listOf(500L, 1500L, 2100L)) {
+        wait(target - elapsed())
+        if (!allowed() || elapsed() !in target..target + 250) return false
+        val current = foreground() ?: return false
+        if (original != null && current != original) return false
+        if (elapsed() !in target..target + 250 || !allowed()) return false
+        original = current
+    }
+    return true
+}
+
+// An accepted toggle can arm exactly one deliberate repeat. This window belongs only to manual mode.
 internal class SwipeWindow {
     private data class Attempt(val start: Long, val accepted: Long, val app: String)
     private var pending: Attempt? = null

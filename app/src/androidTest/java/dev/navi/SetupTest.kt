@@ -39,9 +39,10 @@ class SetupTest {
             if (supportsRecentsRecovery && !app.hasUsageAccess()) {
                 rule.onNodeWithText("Retry missed requests").assertIsNotEnabled()
                 rule.onNodeWithText("Swipe on second request").assertIsNotEnabled()
+                rule.onNodeWithText("Swipe automatically").assertIsOff().assertIsNotEnabled()
             }
             rule.onNodeWithText("Record Recents attempts").assertIsOff().performClick()
-            rule.onNodeWithText("Mark a missed attempt").performClick()
+            rule.onNodeWithText("Mark a missed attempt").performScrollTo().performClick()
             rule.onNodeWithText("User reported a miss").assertExists()
             rule.activityRule.scenario.recreate()
             awaitNode(hasText("Record Recents attempts") and isOn())
@@ -59,12 +60,12 @@ class SetupTest {
             rule.runOnIdle {
                 log.result("Double tap", System.currentTimeMillis(), ActionResult.Accepted)
             }
-            rule.onNodeWithText("Clear").performClick()
+            rule.onNodeWithText("Clear").performScrollTo().performClick()
             rule.onNodeWithText("No events yet").assertExists()
             rule.onNodeWithText("Copy log").assertIsNotEnabled()
             Thread.sleep(1800)
             rule.onNodeWithText("No events yet").assertExists()
-            rule.onNodeWithText("Record Recents attempts").performClick()
+            rule.onNodeWithText("Record Recents attempts").performScrollTo().performClick()
             rule.runOnIdle { log.record("Disabled") }
             rule.onNodeWithText("No events yet").assertExists()
             rule.onNodeWithContentDescription("Back to setup").performClick()

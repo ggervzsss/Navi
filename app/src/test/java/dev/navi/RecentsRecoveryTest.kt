@@ -49,6 +49,50 @@ class RecentsRecoveryTest {
         task.cancelAndJoin()
     }
 
+    @Test fun automaticSwipeRequiresThreeFreshChecksAndWaitsPastSlowOpenings() = runBlocking {
+        var time = 0L
+        val checks = mutableListOf<Long>()
+        assertTrue(automaticSwipeReady({ true }, { time }, {
+            checks.add(time)
+            time += 15
+            "app"
+        }, { time += it }))
+        assertEquals(listOf(500L, 1500L, 2100L), checks)
+    }
+
+    @Test fun automaticSwipeStopsOnLateTransitionOrMissingEvidence() = runBlocking {
+        for (missing in 1..3) {
+            var time = 0L
+            var reads = 0
+            assertFalse(automaticSwipeReady({ true }, { time }, {
+                if (++reads == missing) null else "app"
+            }, { time += it }))
+            assertEquals(missing, reads)
+        }
+        var time = 0L
+        assertFalse(automaticSwipeReady({ true }, { time }, {
+            if (time >= 1800) "other" else "app"
+        }, { time += it }))
+    }
+
+    @Test fun automaticSwipeVetoesStaleOrCancelledCheck() = runBlocking {
+        for (stale in listOf(false, true)) {
+            var time = 0L
+            var enabled = true
+            assertFalse(automaticSwipeReady({ enabled }, { time }, {
+                if (time >= 2100) {
+                    if (stale) time += 251 else enabled = false
+                }
+                "app"
+            }, { time += it }))
+        }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            automaticSwipeReady({ true }, { 0L }, { "app" }, { awaitCancellation() })
+            fail("An interrupted wait must not dispatch a gesture")
+        }
+        job.cancelAndJoin()
+    }
+
     @Test fun deliberateRepeatConsumesOneOpportunity() = runBlocking {
         val swipe = SwipeWindow()
         suspend fun repeatAt(age: Long) = swipe.consume({ 1000 + age }, { 10 + age }) { start ->

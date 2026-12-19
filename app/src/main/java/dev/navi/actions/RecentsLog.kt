@@ -60,6 +60,7 @@ internal class RecentsLog(private val app: Context) {
     private var latest: Observation? = null
     val swipeWindow = SwipeWindow()
     val recovery = MutableStateFlow(when {
+        prefs.getBoolean("auto_swipe_recents", false) -> RecoveryMode.AutoSwipe
         prefs.getBoolean("swipe_recents", false) -> RecoveryMode.Swipe
         prefs.getBoolean("retry_recents", false) -> RecoveryMode.Retry
         else -> RecoveryMode.Off
@@ -68,6 +69,7 @@ internal class RecentsLog(private val app: Context) {
     fun setRecovery(mode: RecoveryMode) {
         swipeWindow.clear()
         prefs.edit {
+            putBoolean("auto_swipe_recents", mode == RecoveryMode.AutoSwipe)
             putBoolean("retry_recents", mode == RecoveryMode.Retry)
             putBoolean("swipe_recents", mode == RecoveryMode.Swipe)
         }

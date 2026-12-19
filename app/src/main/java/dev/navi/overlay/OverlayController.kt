@@ -145,6 +145,21 @@ internal class OverlayController(
             Settings.Secure.getInt(context.contentResolver, "navigation_mode", -1) == 2
     }
 
+    // Subscribe only for the short automatic check. The touch still goes to its app.
+    fun watchOutsideTouches(enabled: Boolean): Boolean {
+        val anchor = button?.takeIf { it.isAttachedToWindow } ?: return false
+        val flag = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        val current = buttonParams.flags
+        buttonParams.flags = if (enabled) current or flag else current and flag.inv()
+        return try {
+            wm.updateViewLayout(anchor, buttonParams)
+            true
+        } catch (_: IllegalArgumentException) {
+            buttonParams.flags = current
+            false
+        }
+    }
+
     fun refreshMicrophone() {
         val anchor = button ?: return
         val enabled = NaviAction.Microphone in menuActions || NaviAction.Microphone in anchor.gestures.values
@@ -218,6 +233,7 @@ internal class OverlayController(
             aim = { x, y -> fan?.aim(x, y) }, releaseHeld = { fan?.release(it) },
             cancelHeld = { if (fan != null) dismissMenu(true, animate = true) },
             endTouch = { button?.postDelayed(relax, BOOST_LINGER_MS) }, hideButton = hide, reportVisibility = reportVisibility,
+            outsideTouch = { checkingActions?.cancel() },
             restAlpha = REST_ALPHA)
         view.gestures = settings.gestures
         view.reduceMotion = reduceMotion

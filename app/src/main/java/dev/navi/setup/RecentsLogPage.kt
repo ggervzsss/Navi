@@ -22,6 +22,15 @@ import dev.navi.actions.RecentsLog
 import dev.navi.actions.RecoveryMode
 import dev.navi.actions.supportsRecentsRecovery
 
+private val recoveryOptions = listOf(
+    Triple(RecoveryMode.Retry, "Retry missed requests",
+        "Repeat the command once if the app stays in front. Late data can cause an extra toggle."),
+    Triple(RecoveryMode.Swipe, "Swipe on second request",
+        "If nothing opens, wait 2 seconds and ask again within 6 seconds to swipe up and hold."),
+    Triple(RecoveryMode.AutoSwipe, "Swipe automatically",
+        "If the app stays in front for about 2 seconds, Navi swipes up and holds once. A new touch cancels the wait. Late data can interrupt a touch.")
+)
+
 @Composable internal fun RecentsLogPage(log: RecentsLog, usageAllowed: Boolean, close: () -> Unit) {
     BackHandler(onBack = close)
     val enabled by log.enabled.collectAsState()
@@ -53,22 +62,19 @@ import dev.navi.actions.supportsRecentsRecovery
                         val mode by log.recovery.collectAsState()
                         Spacer(Modifier.height(12.dp))
                         Group {
-                            for (option in listOf(RecoveryMode.Retry, RecoveryMode.Swipe)) {
+                            for ((option, title, detail) in recoveryOptions) {
                                 val selected = mode == option
-                                val title = if (option == RecoveryMode.Retry) "Retry missed requests" else "Swipe on second request"
                                 Row(Modifier.fillMaxWidth().toggleable(selected, enabled = usageAllowed || selected,
                                     role = Role.Switch, onValueChange = { log.setRecovery(if (it) option else RecoveryMode.Off) })
                                     .padding(horizontal = GroupInset, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(title, Modifier.weight(1f))
                                     Switch(checked = selected, enabled = usageAllowed || selected, onCheckedChange = null)
                                 }
-                                Text(if (option == RecoveryMode.Retry)
-                                    "Automatically retry once if the same app stays in front. Delayed data can cause an extra toggle."
-                                else "If nothing opens, wait 2 seconds and request Recent apps again within 6 seconds. Navi can swipe up and hold on your screen in portrait with gesture navigation. This replaces automatic retry.",
+                                Text(detail,
                                     Modifier.padding(horizontal = GroupInset).padding(bottom = 12.dp),
                                     style = MaterialTheme.typography.bodyMedium, color = quiet)
                             }
-                            Text("Both options require Usage access and the stock launcher. Navi checks up to two minutes of activity locally, even with recording off.",
+                            Text("Choose one option. All need Usage access and the stock launcher. Navi checks up to two minutes of local activity, even with recording off.",
                                 Modifier.padding(horizontal = GroupInset).padding(bottom = 14.dp),
                                 style = MaterialTheme.typography.bodyMedium, color = quiet)
                         }

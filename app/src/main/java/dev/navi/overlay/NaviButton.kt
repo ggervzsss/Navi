@@ -52,6 +52,7 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
     private val finishMove: (Boolean) -> Unit = {}, private val toggleTuck: (() -> Unit)? = null,
     aim: (Float, Float) -> Unit = { _, _ -> }, releaseHeld: (Boolean) -> Unit = {},
     cancelHeld: () -> Unit = {}, private val endTouch: () -> Unit = {}, private val hideButton: (() -> Unit)? = null,
+    private val outsideTouch: () -> Unit = {},
     private val reportVisibility: ((Boolean) -> Unit)? = null,
     // Opacity once the button has been left alone, so an always-on control recedes over other apps.
     private val restAlpha: Float = 1f) : ImageButton(context) {
@@ -251,6 +252,11 @@ class NaviButton(context: Context, private val onGesture: (Gesture) -> Unit,
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            // Only a cancellation signal. Do not inspect or retain the coordinates.
+            outsideTouch()
+            return true
+        }
         val x = event.rawX
         val y = event.rawY
         when (event.actionMasked) {

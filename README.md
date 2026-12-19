@@ -1,4 +1,4 @@
-# Navi 1.9.2
+# Navi 1.9.3
 
 Navi is an offline Android app for one-handed navigation. Tap the floating button to go back, double-tap for Recent apps or hold for controls. Change each gesture in setup. Drag the button to either edge or tuck it away until you need it.
 
@@ -6,7 +6,7 @@ Navi is an offline Android app for one-handed navigation. Tap the floating butto
 
 ## Version history
 
-**1.9.2 (21)** adds [Swipe on second request](documents/Guide.md#swipe-on-second-request) on the Android 16 HOT 70. If Recent apps fails to open, wait two seconds and ask again within six seconds. The optional swipe replaces automatic retry.
+**1.9.3 (22)** adds [Swipe automatically](documents/Guide.md#swipe-automatically) on the Android 16 HOT 70. Navi can try one swipe after about two seconds if the same app stays in front. The option starts off. Upgrading preserves your existing recovery choice.
 
 The animated splash marks **1.0.0**, when Navi entered regular personal use. The table dates are from December 2026. Version links open the checks for that milestone. All recorded times use Manila time (UTC+08:00).
 
@@ -14,6 +14,7 @@ The original APKs from the first handoff through the initial recent apps review 
 
 | Version | Code | Date | What changed |
 | --- | ---: | --- | --- |
+| [1.9.3](verification/1.9.3.md) | 22 | 19 Dec | Add an optional automatic swipe after a missed Recents request on the HOT 70. |
 | [1.9.2](verification/1.9.2.md) | 21 | 19 Dec | Offer a bottom-edge swipe on a deliberate second Recents request on the HOT 70. |
 | [1.9.1](verification/1.9.1.md) | 20 | 19 Dec | Guard against missed Recents openings on the HOT 70 and keep rapid checks separate. |
 | [1.9.0](verification/1.9.0.md) | 19 | 19 Dec | Handle Recents during focus changes and add an optional local diagnostic log. |
