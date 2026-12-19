@@ -49,6 +49,40 @@ class RecentsRecoveryTest {
         task.cancelAndJoin()
     }
 
+    @Test fun deliberateRepeatConsumesOneOpportunity() = runBlocking {
+        val swipe = SwipeWindow()
+        suspend fun repeatAt(age: Long) = swipe.consume({ 1000 + age }, { 10 + age }) { start ->
+            assertEquals(1000L, start)
+            "app"
+        }
+        assertFalse(repeatAt(2000))
+        for (age in listOf(1799L, 1800L, 2500L, 6000L, 6001L)) {
+            swipe.remember(1000, 10, "app")
+            assertEquals(age in 1800L..6000L, repeatAt(age))
+            assertFalse(repeatAt(2500))
+        }
+    }
+
+    @Test fun swipeNeedsMatchingEvidenceAndAnUninterruptedAttempt() = runBlocking {
+        val swipe = SwipeWindow()
+        for ((first, second) in listOf(null to "app", "app" to null, "app" to "other")) {
+            swipe.remember(1000, 10, first)
+            assertFalse(swipe.consume({ 3500 }, { 2510 }) { second })
+        }
+        swipe.remember(1000, 10, "app")
+        swipe.clear()
+        assertFalse(swipe.consume({ 3500 }, { 2510 }) { "app" })
+    }
+
+    @Test fun staleReadAndClockJumpVetoSwipes() = runBlocking {
+        val swipe = SwipeWindow()
+        var elapsed = 2510L
+        swipe.remember(1000, 10, "app")
+        assertFalse(swipe.consume({ 3500 }, { elapsed }) { elapsed += 251; "app" })
+        swipe.remember(1000, 10, "app")
+        assertFalse(swipe.consume({ 9000 }, { elapsed }) { "app" })
+    }
+
     @Test fun shortenedObservationCanStillIdentifyALauncher() {
         assertEquals("Launcher resumed", transitionHint("home", sequenceOf("home"), short = true))
         assertEquals("Short check · no resume", transitionHint("home", emptySequence(), short = true))

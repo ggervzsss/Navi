@@ -36,8 +36,10 @@ class SetupTest {
         }
         try {
             open()
-            if (supportsRecentsRecovery && !app.hasUsageAccess())
+            if (supportsRecentsRecovery && !app.hasUsageAccess()) {
                 rule.onNodeWithText("Retry missed requests").assertIsNotEnabled()
+                rule.onNodeWithText("Swipe on second request").assertIsNotEnabled()
+            }
             rule.onNodeWithText("Record Recents attempts").assertIsOff().performClick()
             rule.onNodeWithText("Mark a missed attempt").performClick()
             rule.onNodeWithText("User reported a miss").assertExists()

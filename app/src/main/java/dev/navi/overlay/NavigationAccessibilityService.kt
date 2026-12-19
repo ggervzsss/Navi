@@ -19,6 +19,7 @@ import dev.navi.accessEnabled
 import dev.navi.R
 import dev.navi.actions.NavigationDispatcher
 import dev.navi.actions.ActionResult
+import dev.navi.actions.RecoveryMode
 import dev.navi.actions.supportsRecentsRecovery
 import dev.navi.actions.unchangedForeground
 import dev.navi.actions.recoverRecents
@@ -135,6 +136,18 @@ class NavigationAccessibilityService : AccessibilityService() {
 
     private fun requestRecents(source: String) = scope?.launch {
         val log = app.recentsLog
+        val mode = if (supportsRecentsRecovery) log.recovery.value else RecoveryMode.Off
+        fun canSwipe() = mode == RecoveryMode.Swipe && log.recovery.value == mode &&
+            unlocked() && controller?.canSwipeRecents() == true
+        if (canSwipe() && log.swipeWindow.consume(System::currentTimeMillis, SystemClock::elapsedRealtime,
+                ::unchangedForeground) && canSwipe()) {
+            val time = System.currentTimeMillis()
+            val swipe = swipeRecents(log::record)
+            log.result("$source swipe", time, swipe)
+            if (swipe == ActionResult.Accepted) return@launch
+            // Android rejected the initial stroke, so no gesture started.
+        }
+        log.swipeWindow.clear()
         var start = System.currentTimeMillis()
         val result = dispatcher.recents(::unlocked) {
             log.record("$source · unavailable, checking again")
@@ -142,10 +155,15 @@ class NavigationAccessibilityService : AccessibilityService() {
             start = System.currentTimeMillis()
         }
         log.result(source, start, result)
-        if (result == ActionResult.Accepted && supportsRecentsRecovery && log.retryEnabled.value) {
+        if (result == ActionResult.Accepted && canSwipe()) {
+            val accepted = SystemClock.elapsedRealtime()
+            delay(500)
+            val candidate = unchangedForeground(start)
+            if (canSwipe()) log.swipeWindow.remember(start, accepted, candidate)
+        } else if (result == ActionResult.Accepted && mode == RecoveryMode.Retry) {
             val accepted = SystemClock.elapsedRealtime()
             recoverRecents(
-                allowed = { log.retryEnabled.value && app.buttonVisible.value && unlocked() },
+                allowed = { log.recovery.value == mode && app.buttonVisible.value && unlocked() },
                 elapsed = { SystemClock.elapsedRealtime() - accepted },
                 foreground = { unchangedForeground(start) }
             ) {

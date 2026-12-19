@@ -2,6 +2,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:targetApi="33"
     android:accessibilityFeedbackType="feedbackGeneric"
+    android:canPerformGestures="@bool/recents_gesture_capability"
     android:canRetrieveWindowContent="false"
     android:isAccessibilityTool="false"
     android:description="@string/service_description"

@@ -77,3 +77,29 @@ internal suspend fun recoverRecents(
     // A slow usage query or a stalled UI must never cause a late, surprising toggle.
     if (elapsed() in 850L..1100L && allowed()) retry()
 }
+
+internal enum class RecoveryMode { Off, Retry, Swipe }
+
+// An accepted toggle can arm exactly one deliberate repeat. Never send a swipe on a timer.
+internal class SwipeWindow {
+    private data class Attempt(val start: Long, val accepted: Long, val app: String)
+    private var pending: Attempt? = null
+
+    fun clear() { pending = null }
+
+    fun remember(start: Long, accepted: Long, app: String?) {
+        pending = app?.let { Attempt(start, accepted, it) }
+    }
+
+    suspend fun consume(
+        now: () -> Long, elapsed: () -> Long, foreground: suspend (Long) -> String?
+    ): Boolean {
+        val attempt = pending ?: return false
+        clear()
+        val age = elapsed() - attempt.accepted
+        if (age !in 1800L..6000L || now() - attempt.start !in 1800L..6200L) return false
+        if (foreground(attempt.start) != attempt.app) return false
+        // Don't inject a late gesture if reading Usage access stalled.
+        return elapsed() - attempt.accepted in age..minOf(age + 250, 6000L)
+    }
+}

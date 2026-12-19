@@ -125,6 +125,26 @@ internal class OverlayController(
         return Travel(0, top, maxOf(0, area.x - size), maxOf(top, area.y - size - top))
     }
 
+    // The tested gesture starts within the HOT 70's bottom navigation area.
+    // Fail closed for immersive apps, keyboards, rotation and different display sizes.
+    fun canSwipeRecents(): Boolean {
+        if (!supportsRecentsRecovery || Build.VERSION.SDK_INT < 36 || fan != null || panel != null) return false
+        val anchor = button ?: return false
+        val insets = anchor.rootWindowInsets ?: return false
+        val metrics = wm.currentWindowMetrics
+        val bounds = metrics.bounds
+        // XOS can omit the navigation-bar source entirely in gesture mode, even
+        // on Settings. Reject an explicitly hidden bar and full-screen apps.
+        val hasBar = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom > 0
+        return anchor.isShown && anchor.display?.displayId == Display.DEFAULT_DISPLAY &&
+            bounds.width() == 720 && bounds.height() == 1576 &&
+            metrics.windowInsets.isVisible(WindowInsets.Type.statusBars()) &&
+            (!hasBar || metrics.windowInsets.isVisible(WindowInsets.Type.navigationBars())) &&
+            !insets.isVisible(WindowInsets.Type.ime()) && !metrics.windowInsets.isVisible(WindowInsets.Type.ime()) &&
+            !context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled &&
+            Settings.Secure.getInt(context.contentResolver, "navigation_mode", -1) == 2
+    }
+
     fun refreshMicrophone() {
         val anchor = button ?: return
         val enabled = NaviAction.Microphone in menuActions || NaviAction.Microphone in anchor.gestures.values
@@ -186,6 +206,7 @@ internal class OverlayController(
             moveButtonTo((downX + dx.roundToInt()).coerceIn(bounds.minX, bounds.maxX),
                 (downY + dy.roundToInt()).coerceIn(bounds.minY, bounds.maxY), bounds, defer = true)
         }, finishMove = { commit ->
+            log.swipeWindow.clear()
             log.record(if (commit) "Drag" else "Drag cancelled")
             val bounds = dragBounds
             dragBounds = null
@@ -193,7 +214,7 @@ internal class OverlayController(
             val next = if (commit && bounds != null) bounds.snapped(buttonParams.x, buttonParams.y,
                 dragX, ViewConfiguration.get(context).scaledTouchSlop, velocity) else position
             finishPlacement(next, velocity)
-        }, toggleTuck = { finishPlacement(position.copy(tucked = !position.tucked)) },
+        }, toggleTuck = { log.swipeWindow.clear(); finishPlacement(position.copy(tucked = !position.tucked)) },
             aim = { x, y -> fan?.aim(x, y) }, releaseHeld = { fan?.release(it) },
             cancelHeld = { if (fan != null) dismissMenu(true, animate = true) },
             endTouch = { button?.postDelayed(relax, BOOST_LINGER_MS) }, hideButton = hide, reportVisibility = reportVisibility,
@@ -346,6 +367,7 @@ internal class OverlayController(
             }
             return
         }
+        if (action != NaviAction.OpenMenu) log.swipeWindow.clear()
         if (action is AppShortcut) {
             dismissMenu(false)
             launcher.launch(action, "Customize menu")?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
@@ -441,6 +463,7 @@ internal class OverlayController(
      */
     private fun dismissMenu(restoreFocus: Boolean, animate: Boolean = false, whenInputReturns: (() -> Unit)? = null) {
         val open: View? = fan ?: panel
+        if (open != null && whenInputReturns == null) log.swipeWindow.clear()
         if (fan != null && restoreFocus) log.record("Menu dismissed")
         if (fan != null && panel != null) panel?.let { wm.removeViewImmediate(it) }
         fan = null
@@ -499,6 +522,7 @@ internal class OverlayController(
     }
 
     fun remove() {
+        log.swipeWindow.clear()
         cancelRecents()
         dismissMenu(false)
         finishClosing()

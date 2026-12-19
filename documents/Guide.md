@@ -107,11 +107,23 @@ The log records local times, gesture classifications, menu and service events an
 
 On the Infinix HOT 70 (X6895) running Android 16, Navi waits 100 ms after the menu gives up focus before sending Recent apps. Direct gestures keep their usual timing.
 
-In **Diagnostics → Recents log**, turn on **Retry missed requests** to let Navi try once more after an accepted request appears to have had no effect. This switch starts off, works independently of recording and requires Usage access and the stock launcher. No new permission is requested.
+In **Diagnostics → Recents log**, turn on **Retry missed requests** to let Navi try once more after an accepted request appears to have had no effect. This switch starts off, works independently of recording and requires Usage access and the stock launcher. Turning it on turns off **Swipe on second request**.
 
 Navi checks up to two minutes of activity locally. It retries after about 0.85 seconds only if two checks identify the same recent foreground app and see no intervening app transition, user interaction event or lock. A new Navi touch, overlay removal or stale check cancels the retry. Navi skips recovery when the launcher is already in front or the activity history is inconclusive. No app names are saved. The log labels the second request **retry** when recording is on.
 
 Usage data can arrive late. If the switcher opens and immediately closes, turn off **Retry missed requests** and mark the attempt in the log. Leave recording on to investigate without further retries.
+
+### Swipe on second request
+
+On the Android 16 HOT 70 (X6895), open **Diagnostics → Recents log** and turn on **Swipe on second request**. This option starts off. Enabling it switches off automatic retry. Either option needs Usage access and the stock launcher. Both work with recording off.
+
+1. Request Recent apps with a button gesture, menu tap or slide. Navi sends the usual Android command.
+2. If the app stays put, wait two seconds. Request Recent apps again within six seconds of the first request. Keep your other fingers off the screen.
+3. If both checks show the same foreground app with no recorded transition, interaction or lock, Navi swipes up and holds at the bottom of the screen. No swipe happens on a timer. If the checks fail, the second request uses the ordinary command.
+
+Use portrait gesture navigation at the original 720 × 1576 display size. Navi skips the swipe when it detects a hidden status bar, a hidden navigation bar with a reported height, an open keyboard or touch exploration. Some HOT 70 configurations report no navigation bar even in Settings, so Navi also checks the system navigation mode. The checks use the same local activity history as automatic retry. A long-idle app may lack recent evidence. A late transition could interrupt a touch or send the swipe to an app. Turn the option off if that happens.
+
+When recording is on, **swipe** identifies the gesture attempt. **Swipe completed** means Android finished the gesture. Check the launcher result separately. No app names or coordinates are logged.
 
 ## Device controls
 

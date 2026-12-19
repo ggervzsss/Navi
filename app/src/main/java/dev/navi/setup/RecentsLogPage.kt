@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import dev.navi.R
 import dev.navi.actions.LOG_LIMIT
 import dev.navi.actions.RecentsLog
+import dev.navi.actions.RecoveryMode
 import dev.navi.actions.supportsRecentsRecovery
 
 @Composable internal fun RecentsLogPage(log: RecentsLog, usageAllowed: Boolean, close: () -> Unit) {
@@ -49,17 +50,25 @@ import dev.navi.actions.supportsRecentsRecovery
                             style = MaterialTheme.typography.bodyMedium, color = quiet)
                     }
                     if (supportsRecentsRecovery) {
-                        val retry by log.retryEnabled.collectAsState()
+                        val mode by log.recovery.collectAsState()
                         Spacer(Modifier.height(12.dp))
                         Group {
-                            Row(Modifier.fillMaxWidth().toggleable(retry, enabled = usageAllowed || retry,
-                                role = Role.Switch, onValueChange = log::enableRetry)
-                                .padding(horizontal = GroupInset, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Retry missed requests", Modifier.weight(1f))
-                                Switch(checked = retry, enabled = usageAllowed || retry, onCheckedChange = null)
+                            for (option in listOf(RecoveryMode.Retry, RecoveryMode.Swipe)) {
+                                val selected = mode == option
+                                val title = if (option == RecoveryMode.Retry) "Retry missed requests" else "Swipe on second request"
+                                Row(Modifier.fillMaxWidth().toggleable(selected, enabled = usageAllowed || selected,
+                                    role = Role.Switch, onValueChange = { log.setRecovery(if (it) option else RecoveryMode.Off) })
+                                    .padding(horizontal = GroupInset, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(title, Modifier.weight(1f))
+                                    Switch(checked = selected, enabled = usageAllowed || selected, onCheckedChange = null)
+                                }
+                                Text(if (option == RecoveryMode.Retry)
+                                    "Automatically retry once if the same app stays in front. Delayed data can cause an extra toggle."
+                                else "If nothing opens, wait 2 seconds and request Recent apps again within 6 seconds. Navi can swipe up and hold on your screen in portrait with gesture navigation. This replaces automatic retry.",
+                                    Modifier.padding(horizontal = GroupInset).padding(bottom = 12.dp),
+                                    style = MaterialTheme.typography.bodyMedium, color = quiet)
                             }
-                            Text(if (!usageAllowed) "Requires Usage access. No retries while access is off."
-                                else "With the stock launcher, check up to two minutes of activity locally. Retry once if the same app appears to stay in front. Works with recording off. Delayed data can cause an extra toggle.",
+                            Text("Both options require Usage access and the stock launcher. Navi checks up to two minutes of activity locally, even with recording off.",
                                 Modifier.padding(horizontal = GroupInset).padding(bottom = 14.dp),
                                 style = MaterialTheme.typography.bodyMedium, color = quiet)
                         }

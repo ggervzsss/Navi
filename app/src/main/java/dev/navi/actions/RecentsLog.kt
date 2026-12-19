@@ -58,11 +58,20 @@ internal class RecentsLog(private val app: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private class Observation(val start: Long, val line: String, var end: Long = start + OBSERVE_MS)
     private var latest: Observation? = null
-    val retryEnabled = MutableStateFlow(prefs.getBoolean("retry_recents", false))
+    val swipeWindow = SwipeWindow()
+    val recovery = MutableStateFlow(when {
+        prefs.getBoolean("swipe_recents", false) -> RecoveryMode.Swipe
+        prefs.getBoolean("retry_recents", false) -> RecoveryMode.Retry
+        else -> RecoveryMode.Off
+    })
 
-    fun enableRetry(value: Boolean) {
-        prefs.edit { putBoolean("retry_recents", value) }
-        retryEnabled.value = value
+    fun setRecovery(mode: RecoveryMode) {
+        swipeWindow.clear()
+        prefs.edit {
+            putBoolean("retry_recents", mode == RecoveryMode.Retry)
+            putBoolean("swipe_recents", mode == RecoveryMode.Swipe)
+        }
+        recovery.value = mode
     }
 
     private fun stopChecks() {

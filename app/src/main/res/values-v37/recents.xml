@@ -1,0 +1,3 @@
+<resources>
+    <bool name="recents_gesture_capability">false</bool>
+</resources>

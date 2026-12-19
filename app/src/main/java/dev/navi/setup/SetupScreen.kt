@@ -163,7 +163,7 @@ import dev.navi.overlay.NaviButton
     }
     if (disclosure) AlertDialog(
         onDismissRequest = { disclosure = false }, title = { Text("Allow accessibility access?") },
-        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening notifications, Quick Settings and Android’s power menu, and locking the screen. It handles touches on its own controls. It does not read screen content or record touches in other apps. The optional recent apps list and Recents log can use separate Android usage access. Navi never shares your app history.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
+        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening notifications, Quick Settings and Android’s power menu, and locking the screen. It handles touches on its own controls. On the HOT 70, you can also let Navi swipe up and hold when you repeat a missed Recent apps request. It does not read screen content or record touches in other apps. The optional recent apps list and Recents log can use separate Android usage access. Navi never shares your app history.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
         confirmButton = { TextButton(onClick = { disclosure = false; onAgree() }) { Text("Agree and continue") } },
         dismissButton = { TextButton(onClick = { disclosure = false }) { Text("Cancel") } }
     )

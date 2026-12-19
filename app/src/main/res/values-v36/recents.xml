@@ -1,0 +1,4 @@
+<resources>
+    <bool name="recents_gesture_capability">true</bool>
+    <string name="service_description">Shows Navi’s button and runs actions you choose. On the HOT 70, an optional second Recent apps request can send a swipe from the bottom edge. Navi cannot read screen content.</string>
+</resources>
