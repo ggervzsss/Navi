@@ -32,6 +32,7 @@ import dev.navi.actions.NaviAction
 import dev.navi.actions.AppLauncher
 import dev.navi.actions.AppShortcut
 import dev.navi.actions.MenuItem
+import dev.navi.actions.recentApps
 import kotlinx.coroutines.*
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -45,7 +46,8 @@ private const val SCRUB_ALPHA = .28f
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility") // Created by the overlay controller with a live anchor.
 internal class FanMenu(
     context: Context, private val anchor: NaviButton, private val right: Boolean, actions: List<MenuItem>, positions: Map<MenuItem, Int>,
-    private val launcher: AppLauncher, private val choose: (MenuItem) -> Unit, private val close: () -> Unit
+    private val launcher: AppLauncher, private val showRecents: Boolean, private val chooseRecent: (AppShortcut) -> Unit,
+    private val choose: (MenuItem) -> Unit, private val close: () -> Unit
 ) : FrameLayout(context) {
     var positions = positions
         set(value) {
@@ -93,6 +95,8 @@ internal class FanMenu(
     private var pendingEnter: Boolean? = null
 
     private val iconLoads = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var recents: RecentAppsList? = null
+    private var recentLoad: Job? = null
     private val iconSize = context.dp(32)
     private val levels: Map<MenuItem, LevelControl> = mapOf(
         NaviAction.Volume to MediaVolume(context), NaviAction.Brightness to DisplayBrightness(context).level)
@@ -146,6 +150,25 @@ internal class FanMenu(
         highlight(null)
         endScrub()
         iconLoads.coroutineContext.cancelChildren()
+        recents?.let { removeView(it) }
+        recents = null
+        if (showRecents) recentLoad = iconLoads.launch {
+            val apps = withContext(Dispatchers.IO) {
+                context.recentApps(launcher).mapNotNull { app ->
+                    launcher.icon(app, iconSize)?.let { app to it }
+                }
+            }
+            if (apps.isEmpty()) return@launch
+            val list = RecentAppsList(context, apps, chooseRecent)
+            recents = list
+            addView(list, indexOfChild(caption), LayoutParams(-2, -2))
+            if (scrub != null) list.alpha = SCRUB_ALPHA
+            else if (anchor.motionAllowed) {
+                list.alpha = 0f
+                list.translationX = context.dp(if (right) -18 else 18).toFloat()
+                list.animate().alpha(1f).translationX(0f).setDuration(Motion.STANDARD).setInterpolator(Motion.enter).start()
+            }
+        }
         targets.values.forEach { removeView(it) }
         targets.clear()
         discs.clear()
@@ -213,6 +236,9 @@ internal class FanMenu(
             val point = fittedPositions[action] ?: continue
             target.layout(point.x - radius, point.y - radius, point.x - radius + diameter, point.y - radius + diameter)
         }
+        recents?.let { list ->
+            list.place(fitRecents(width, height, MenuPoint(ax, ay), right, fittedPositions.values, list.childCount, density))
+        }
         scrub?.let { active ->
             val w = context.dp(56)
             val h = context.dp(188)
@@ -261,7 +287,7 @@ internal class FanMenu(
 
     private fun fitPositions(ax: Int, ay: Int): Map<MenuItem, MenuPoint> {
         val layout = MenuSlots.layout(targets.keys.toList(), positions).filterKeys { it in targets }
-        val fitted = fitMenuSlots(layout.values.toList(), MenuPoint(ax, ay), right, width, height, diameter / 2, context.dp(60))
+        val fitted = fitMenuSlots(layout.values.toList(), MenuPoint(ax, ay), right, width, height, diameter / 2, context.dp(60), reserveRecents = showRecents)
         return layout.mapNotNull { (action, slot) -> fitted[slot]?.let { action to it } }.toMap()
     }
 
@@ -376,6 +402,12 @@ internal class FanMenu(
 
     /** Folds the controls back into the button, then calls [done]. */
     fun exit(done: () -> Unit) {
+        recentLoad?.cancel()
+        recents?.let { list ->
+            list.animate().cancel()
+            list.animate().translationX(context.dp(if (right) -18 else 18).toFloat()).alpha(0f)
+                .setDuration(Motion.EXIT).setInterpolator(Motion.exit).start()
+        }
         // A lit control stays lit while it folds away.
         removeCallbacks(dwell)
         glows.values.forEach { it.cancel() }
@@ -409,6 +441,15 @@ internal class FanMenu(
         // Sliding out sideways ends the scrub. The same sample then picks whatever is under the finger.
         scrub?.let { scrubTo(it, x, rawY) }
         if (scrub != null) return
+        recents?.let { list ->
+            val previous = list.selection
+            list.aim(x, y)
+            if (list.selection != null) {
+                if (previous != list.selection) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                highlight(null)
+                return
+            }
+        }
         val next = targets.entries.minByOrNull { (_, v) ->
             hypot(x - v.left - diameter / 2, y - v.top - diameter / 2)
         }?.takeIf { (_, v) ->
@@ -473,6 +514,7 @@ internal class FanMenu(
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val moving = anchor.motionAllowed
         fadeForScrub(hub, SCRUB_ALPHA, moving)
+        recents?.let { fadeForScrub(it, SCRUB_ALPHA, moving) }
         for ((other, view) in targets) {
             fadeForScrub(view, if (other == action) 0f else SCRUB_ALPHA, moving)
         }
@@ -518,6 +560,7 @@ internal class FanMenu(
         removeView(active.slider)
         val moving = anchor.motionAllowed && isAttachedToWindow
         fadeForScrub(hub, 1f, moving)
+        recents?.let { fadeForScrub(it, 1f, moving) }
         for (view in targets.values) fadeForScrub(view, 1f, moving)
         if (moving) follow(Motion.QUICK)
         invalidate()
@@ -531,6 +574,7 @@ internal class FanMenu(
             if (active.changed) close() else choose(action)
             return
         }
+        if (moved) recents?.selection?.let { return chooseRecent(it) }
         val action = selected
         if (action != null && moved) choose(action) else if (moved) close()
     }

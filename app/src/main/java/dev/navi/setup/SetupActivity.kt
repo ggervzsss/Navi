@@ -11,6 +11,8 @@ import android.content.Context
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import dev.navi.actions.hasUsageAccess
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
@@ -73,12 +75,29 @@ class SetupActivity : ComponentActivity() {
                         }
                     }, onSettings = ::openSettings, onAddTile = ::addTile, onRetry = model::retry,
                         onChooseApps = { picker = true }, onClose = ::finishAndRemoveTask, onTheme = ::chooseTheme,
-                        onLogoPlaced = { logo = it },
+                        usageAllowed = usageAllowed, onUsageAccess = ::requestUsageAccess,
+                        onRecents = model::showRecents, onLogoPlaced = { logo = it },
                         // The intro lens lands here and becomes the logo.
                         showLogo = !intro || state.settings?.reduceMotion == true)
                 }
                 if (intro) SplashIntro(state.settings?.reduceMotion, logo) { intro = false }
             }
+        }
+    }
+
+    private var usageAllowed by mutableStateOf(false)
+    private val usageRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        usageAllowed = hasUsageAccess()
+        if (usageAllowed) model.showRecents(true)
+        else Toast.makeText(this, "Recent apps are off. Usage access is required.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun requestUsageAccess() {
+        try {
+            usageRequest.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Open Usage access in Android Settings and choose ${getString(R.string.app_name)}.",
+                Toast.LENGTH_LONG).show()
         }
     }
 
@@ -105,5 +124,9 @@ class SetupActivity : ComponentActivity() {
             Toast.makeText(this, "Open Accessibility in Android Settings and choose Navi.", Toast.LENGTH_LONG).show()
         }
     }
-    override fun onResume() { super.onResume(); model.refresh() }
+    override fun onResume() {
+        super.onResume()
+        usageAllowed = hasUsageAccess()
+        model.refresh()
+    }
 }

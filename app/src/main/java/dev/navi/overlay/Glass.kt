@@ -46,9 +46,10 @@ internal class GlassDisc(private val glass: ParticleGlass) : Drawable() {
 }
 
 /** A rounded sheet for text. [inset] leaves room for the shadow inside the view's bounds. */
-internal class GlassSheet(context: Context, private val radius: Float, private val inset: Float = 0f) : Drawable() {
+internal class GlassSheet(context: Context, private val radius: Float, private val inset: Float = 0f,
+    private val sheet: IntArray = intArrayOf(context.getColor(R.color.sheet_start), context.getColor(R.color.sheet_end))
+) : Drawable() {
     private val density = context.resources.displayMetrics.density
-    private val sheet = intArrayOf(context.getColor(R.color.sheet_start), context.getColor(R.color.sheet_end))
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var fill: Shader? = null
     private var frost: Shader? = null

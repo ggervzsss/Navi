@@ -59,6 +59,7 @@ class SetupViewModel(private val app: NaviApp) : ViewModel() {
         viewModelScope.launch { app.settings.setMenu(actions, layout) }
     }
     fun assign(gesture: Gesture, action: NaviAction) { viewModelScope.launch { app.settings.assign(gesture, action) } }
+    fun showRecents(value: Boolean) { viewModelScope.launch { app.settings.showRecents(value) } }
     fun reduceMotion(value: Boolean) { viewModelScope.launch { app.settings.reduceMotion(value) } }
     fun show(value: Boolean) { viewModelScope.launch { app.settings.show(value) } }
 }

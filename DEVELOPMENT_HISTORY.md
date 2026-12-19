@@ -454,3 +454,29 @@ During a live WhatsApp call on the Infinix HOT 70 X6895 running Android 16 with 
 After the call test, a layout test exposed an extra-long reach for the twelfth control in a short landscape window. The menu now uses available space along the top and bottom edges before adding another column. Both debug APKs built and all 59 unit tests passed, including the original reach check. Lint reported zero errors and 12 existing warnings.
 
 After initial emulator startup timeouts, six targeted tests passed without skips on Android 16. They covered saving and removing the toggle, rendering the indicator on both edges, responding to external mute changes and dismissing the menu over Settings. A separate emulator timeout left Back navigation unverified. Telegram calls and Bluetooth headsets were not tested.
+
+## Optional recent apps list opposite the floating controls
+
+Infinix NOTE 12 debug build verified 2026-12-19 14:19 Asia/Manila (UTC+08:00).
+
+Infinix HOT 70 debug build verified 2026-12-19 14:28 Asia/Manila (UTC+08:00).
+
+### Development prompts
+
+> I'm thinking of adding a list of recent apps on the side or opposite end of Navi's floating section. When the user touches and holds the floating icon, the menu options would appear on one side, while a list of recently used apps would appear on the opposite side. The recent apps list would display only the app icons and names to keep the interface simple and minimal.
+>
+> Show me a visualization of how you imagine this working so we can make sure we're aligned before proceeding with the implementation.
+
+> I prefer Option A. Let's proceed with the implementation and build a debug version on my Infinix NOTE 12 so I can test it myself.
+
+### Implementation and verification
+
+**Menu → Show recent apps** adds the selected Glass list design opposite the floating controls. The list mirrors when the button changes sides. Each row shows an app icon and name. Tapping a row or sliding to it and lifting closes the menu and launches the app. The list leaves all 12 menu spots, saved shortcuts, Apps panel favorites and the double-tap gesture available.
+
+The feature is off by default and requires separate Android Usage Access. When the menu opens, Navi checks the past 24 hours locally and shows up to five distinct launchable apps, newest first. It skips the foreground app, Navi and the home launcher. Navi does not save the usage history. Without access, eligible apps or enough space, the controls remain available on their own.
+
+A full fan near a corner could crowd out the list. The layout now reserves space for the list when all controls still fit. On the NOTE 12, Android also reported Settings as a fallback home app. Filtering only the active launcher kept Settings available. All 64 unit tests passed, including tests for ordering, filtering, saved preferences and compact layouts. Debug lint reported zero errors and 16 warnings, including three in the new code.
+
+On the Infinix NOTE 12 X670 running Android 13 and the Infinix HOT 70 X6895 running Android 16, both with gesture navigation, the targeted setup test passed with Usage Access denied and granted on each phone. Tapping Calculator and sliding back to Settings opened the expected apps. Android Back dismissed the menu without leaving Display settings, then tapping Navi went back one level. The NOTE 12 also passed edge mirroring and hiding and restoring the list. Unit tests covered landscape placement. Physical rotation, three-button navigation and TalkBack remain unverified for this feature.
+
+**Signed releases verified 2026-12-19 14:33 Asia/Manila (UTC+08:00).** The signed 0.2.0 build (version code 2) updated both installations in place. The installed APK on each phone matched the new build by SHA-256. Tap and slide launches, menu dismissal and Back navigation passed again on both releases. The HOT 70 retained eight actions, four shortcuts and eight Apps panel favorites. The NOTE 12 retained ten actions and one favorite. Both kept their original button positions, Quick Settings tiles and recovery permission states. Debug and test packages were removed. Both release buttons remained active with Usage Access granted and **Show recent apps** on.

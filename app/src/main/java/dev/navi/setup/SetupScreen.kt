@@ -43,7 +43,9 @@ import dev.navi.actions.defaultMenuActions
 import dev.navi.actions.defaultGestures
 import dev.navi.overlay.NaviButton
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<MenuItem>, Map<MenuItem, Int>) -> Unit, launcher: AppLauncher, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onTheme: (Boolean) -> Unit, onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
+@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<MenuItem>, Map<MenuItem, Int>) -> Unit, launcher: AppLauncher, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onTheme: (Boolean) -> Unit,
+    usageAllowed: Boolean, onUsageAccess: () -> Unit, onRecents: (Boolean) -> Unit,
+    onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
     var editingMenu by rememberSaveable { mutableStateOf(false) }
     val gestures = state.settings?.gestures ?: defaultGestures
@@ -94,6 +96,8 @@ import dev.navi.overlay.NaviButton
                     RowDivider()
                     val count = settings?.apps?.size ?: 0
                     SettingRow("Choose apps", if (count == 0) "Apps panel" else "$count in Apps panel", R.drawable.apps, onClick = onChooseApps)
+                    RowDivider()
+                    RecentsSwitch(settings?.showRecents, usageAllowed, onUsageAccess, onRecents)
                 }
 
                 SectionHeading("Accessibility")
@@ -147,10 +151,32 @@ import dev.navi.overlay.NaviButton
     }
     if (disclosure) AlertDialog(
         onDismissRequest = { disclosure = false }, title = { Text("Allow accessibility access?") },
-        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening notifications, Quick Settings and Android’s power menu, and locking the screen. It handles touches on its own controls. It does not read screen content, record touches in other apps, or collect or share activity data.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
+        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening notifications, Quick Settings and Android’s power menu, and locking the screen. It handles touches on its own controls. It does not read screen content or record touches in other apps. The optional recent apps list uses separate Android usage access. Navi never shares your app history.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
         confirmButton = { TextButton(onClick = { disclosure = false; onAgree() }) { Text("Agree and continue") } },
         dismissButton = { TextButton(onClick = { disclosure = false }) { Text("Cancel") } }
     )
+}
+
+@Composable private fun RecentsSwitch(enabled: Boolean?, allowed: Boolean, request: () -> Unit, change: (Boolean) -> Unit) {
+    var explain by rememberSaveable { mutableStateOf(false) }
+    val checked = enabled == true && allowed
+    Row(Modifier.fillMaxWidth().toggleable(value = checked, enabled = enabled != null, role = Role.Switch,
+        onValueChange = { if (it && !allowed) explain = true else change(it) })
+        .heightIn(min = 56.dp).padding(horizontal = GroupInset, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Show recent apps", style = MaterialTheme.typography.bodyLarge)
+            Text(if (enabled == true && !allowed) "Usage access required"
+                else "Up to five apps opposite the floating controls",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
+    if (explain) AlertDialog(onDismissRequest = { explain = false },
+        title = { Text("Show recent apps?") },
+        text = { Text("When you open the menu, Navi uses Android usage access to find apps you used in the last 24 hours. Your history stays on this device and Navi doesn’t save it.\n\nSelect ${stringResource(R.string.app_name)} in Usage access and allow access. You can turn the list off here at any time.") },
+        confirmButton = { TextButton(onClick = { explain = false; request() }) { Text("Open usage access") } },
+        dismissButton = { TextButton(onClick = { explain = false }) { Text("Cancel") } })
 }
 
 @Composable internal fun SectionHeading(title: String, top: Dp = 22.dp) {

@@ -51,6 +51,7 @@ internal class OverlayController(
     private val attachmentReach = context.dp(24)
     private var button: NaviButton? = null
     private var fan: FanMenu? = null
+    private var showRecents = false
     private var menuLayout = emptyMap<MenuItem, Int>()
     private var menuActions: List<MenuItem> = defaultMenuActions
     private val microphone by lazy { Microphone(context.getSystemService(AudioManager::class.java)) }
@@ -130,6 +131,10 @@ internal class OverlayController(
         val saved = settings.position
         val savedApps = settings.apps
         val reduceMotion = settings.reduceMotion
+        if (showRecents != settings.showRecents) {
+            showRecents = settings.showRecents
+            if (fan != null) dismissMenu(false)
+        }
         menuLayout = settings.menuLayout
         fan?.positions = menuLayout
         if (settings.menuActions != menuActions) {
@@ -274,8 +279,16 @@ internal class OverlayController(
         bindBack(menu)
     }
 
-    private fun newFan(anchor: NaviButton) = FanMenu(context.withAppTheme(), anchor, position.right, menuActions, menuLayout, launcher, ::selectAction) {
+    private fun newFan(anchor: NaviButton) = FanMenu(context.withAppTheme(), anchor, position.right, menuActions, menuLayout,
+        launcher, showRecents, ::launchRecent, ::selectAction) {
         dismissMenu(true, animate = true)
+    }
+
+    private fun launchRecent(app: AppShortcut) {
+        dismissMenu(false)
+        if (launcher.launch(app) != null) {
+            Toast.makeText(context, "Couldn’t open ${app.label}.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun selectAction(action: MenuItem) {

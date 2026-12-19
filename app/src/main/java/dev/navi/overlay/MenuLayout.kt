@@ -69,9 +69,19 @@ internal data class MenuPoint(val x: Int, val y: Int) {
 
 /** Fit the visible fan only. Keep valid spokes in place before moving clipped targets. */
 internal fun fitMenuSlots(slots: List<Int>, hub: MenuPoint, right: Boolean, width: Int, height: Int,
-    radius: Int, spacing: Int): Map<Int, MenuPoint> {
+    radius: Int, spacing: Int, reserveRecents: Boolean = false): Map<Int, MenuPoint> {
     val direction = if (right) -1 else 1
     val scale = spacing / 60f
+    // Near a corner, fit displaced controls along the edge before using the opposite strip.
+    // Never sacrifice a control to make room for recents on a very small display.
+    if (reserveRecents) {
+        val strip = minOf((164 * scale).roundToInt(), width - (236 * scale).roundToInt())
+        if (strip > 0) {
+            val offset = if (right) strip else 0
+            val local = fitMenuSlots(slots, hub.copy(x = hub.x - offset), right, width - strip, height, radius, spacing)
+            if (local.size == slots.size) return local.mapValues { (_, p) -> p.copy(x = p.x + offset) }
+        }
+    }
     fun point(inward: Int, down: Int) = MenuPoint(hub.x + direction * inward, hub.y + down)
     fun fits(p: MenuPoint) = p.x in radius..width - radius && p.y in radius..height - radius
     fun apart(a: MenuPoint, b: MenuPoint) =
@@ -110,4 +120,21 @@ internal fun fitMenuSlots(slots: List<Int>, hub: MenuPoint, right: Boolean, widt
         for (slot in slots) placed[slot] = nearest(grid, arc.getValue(slot)) ?: break
     }
     return placed
+}
+
+internal data class RecentBounds(val left: Int, val top: Int, val width: Int, val height: Int, val count: Int)
+
+/** Use the free strip opposite the fitted fan, including when spokes move near a corner. */
+internal fun fitRecents(width: Int, height: Int, hub: MenuPoint, right: Boolean, controls: Collection<MenuPoint>,
+    count: Int, density: Float): RecentBounds? {
+    fun px(dp: Int) = (dp * density).roundToInt()
+    val margin = px(8)
+    val edge = (controls + hub).minOf { if (right) it.x else width - it.x }
+    val available = edge - px(26) - 2 * margin
+    val rows = minOf(count, (height - 2 * margin - 2 * px(5)) / px(52))
+    if (available < px(68) || rows < 1) return null
+    val w = minOf(available, px(148))
+    val h = rows * px(52) + 2 * px(5)
+    val top = (hub.y - h / 2).coerceIn(margin, height - margin - h)
+    return RecentBounds(if (right) margin else width - margin - w, top, w, h, rows)
 }

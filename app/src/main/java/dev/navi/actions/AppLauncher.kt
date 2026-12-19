@@ -30,6 +30,15 @@ class AppLauncher(private val context: Context) {
         .distinctBy { it.id }
         .sortedWith(compareBy(Collator.getInstance()) { it.label })
 
+    /** Resolve only visible, exported launcher entries, even for packages in usage history. */
+    @Suppress("DEPRECATION")
+    internal fun resolve(packageName: String): AppShortcut? {
+        val entry = pm.queryIntentActivities(launcher().setPackage(packageName), 0).firstOrNull {
+            it.activityInfo.exported && it.activityInfo.enabled
+        } ?: return null
+        return AppShortcut(packageName, entry.activityInfo.name, entry.loadLabel(pm).toString())
+    }
+
     fun cachedIcon(app: AppShortcut, size: Int): Bitmap? = icons.get("${app.id}@$size")
 
     /** Blocking. Returns null for an app that is no longer installed. */

@@ -21,7 +21,8 @@ data class UserSettings(
     val apps: List<AppShortcut> = emptyList(), val reduceMotion: Boolean = false,
     val gestures: Map<Gesture, NaviAction> = defaultGestures,
     val menuActions: List<MenuItem> = defaultMenuActions,
-    val menuLayout: Map<MenuItem, Int> = emptyMap()
+    val menuLayout: Map<MenuItem, Int> = emptyMap(),
+    val showRecents: Boolean = false
 )
 
 // Each line preserves the order. App labels may themselves contain punctuation or line breaks.
@@ -50,6 +51,7 @@ internal object Keys {
     val shown = booleanPreferencesKey("show_button")
     val tucked = booleanPreferencesKey("tucked")
     val reduceMotion = booleanPreferencesKey("reduce_motion")
+    val showRecents = booleanPreferencesKey("show_recent_apps")
     val right = booleanPreferencesKey("right_edge")
     val fraction = floatPreferencesKey("vertical_fraction")
     val consent = booleanPreferencesKey("disclosure_accepted")
@@ -80,6 +82,7 @@ internal fun Preferences.toSettings(): UserSettings {
         position = Position(this[Keys.right] ?: true, this[Keys.fraction]?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0.68f,
             this[Keys.tucked] ?: false),
         reduceMotion = this[Keys.reduceMotion] ?: false,
+        showRecents = this[Keys.showRecents] ?: false,
         consent = this[Keys.consent] ?: false,
         gestures = Gesture.entries.associateWith { gesture ->
             val key = this[Keys.gestures.getValue(gesture)]
@@ -132,6 +135,7 @@ class SettingsRepository(context: Context) {
     }
     suspend fun show(value: Boolean) { store.edit { it[Keys.shown] = value } }
     suspend fun reduceMotion(value: Boolean) { store.edit { it[Keys.reduceMotion] = value } }
+    suspend fun showRecents(value: Boolean) { store.edit { it[Keys.showRecents] = value } }
     suspend fun acceptDisclosure() { store.edit { it[Keys.consent] = true } }
     suspend fun editApps(edit: (List<AppShortcut>) -> List<AppShortcut>) {
         store.edit { it[Keys.apps] = encodeApps(edit(decodeApps(it[Keys.apps].orEmpty())).distinctBy { app -> app.id }) }

@@ -25,6 +25,33 @@ class SetupTest {
     private fun awaitNode(matcher: SemanticsMatcher) =
         rule.waitUntil(10_000) { rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 
+    @Test fun recentAppsCanBeDeclinedOrToggledWithoutChangingTheMenu() {
+        val repo = (rule.activity.application as NaviApp).settings
+        val original = runBlocking { repo.settings.first() }
+        fun toggle() = rule.onNodeWithText("Show recent apps").performScrollTo()
+        try {
+            runBlocking { repo.showRecents(false) }
+            awaitNode(hasText("Show recent apps") and isOff())
+            toggle().performClick()
+            if (!rule.activity.hasUsageAccess()) {
+                rule.onNodeWithText("Show recent apps?").assertIsDisplayed()
+                rule.onNodeWithText("Cancel").performClick()
+                toggle().assertIsOff()
+            } else {
+                awaitNode(hasText("Show recent apps") and isOn())
+                rule.activityRule.scenario.recreate()
+                toggle().assertIsOn().performClick()
+                awaitNode(hasText("Show recent apps") and isOff())
+            }
+            val saved = runBlocking { repo.settings.first() }
+            assertEquals(false, saved.showRecents)
+            assertEquals(original.menuActions, saved.menuActions)
+            assertEquals(original.apps, saved.apps)
+        } finally {
+            runBlocking { repo.showRecents(original.showRecents) }
+        }
+    }
+
     @Test fun allGestureAssignmentsPersistAndCanBeCancelled() {
         val repo = (rule.activity.application as NaviApp).settings
         val original = runBlocking { repo.settings.first().gestures }
