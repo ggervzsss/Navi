@@ -3,8 +3,6 @@ package dev.navi.actions
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.edit
 import kotlinx.coroutines.*
@@ -21,30 +19,34 @@ private val timestamp = DateTimeFormatter.ofPattern("MMM d HH:mm:ss.SSS", Locale
 internal fun appendEntry(lines: List<String>, entry: String) = (listOf(entry) + lines).take(LOG_LIMIT)
 
 /** Only a hint. Some launchers show Overview without resuming a new activity. */
-internal fun transitionHint(home: String?, resumes: Sequence<String>): String {
+internal fun transitionHint(home: String?, resumes: Sequence<String>, short: Boolean = false): String {
     if (home == null) return "Launcher unknown"
     var changed = false
     for (name in resumes) {
         if (name == home) return "Launcher resumed"
         changed = true
     }
-    return if (changed) "Other transition" else "Possible miss · no resume"
+    return when {
+        changed -> "Other transition"
+        short -> "Short check · no resume"
+        else -> "Possible miss · no resume"
+    }
 }
 
 @Suppress("DEPRECATION")
-private fun Context.transitionAfter(start: Long): String {
-    if (!hasUsageAccess()) return "No usage access"
+private fun Context.transitionAfter(start: Long, end: Long): String {
+    if (end <= start) return "Overlapping requests"
     return try {
-        val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        if (!hasUsageAccess()) return "No usage access"
+        val home = homePackage()
         val events = getSystemService(UsageStatsManager::class.java)
-            .queryEvents(start, start + OBSERVE_MS) ?: return "Usage data unavailable"
+            .queryEvents(start, end) ?: return "Usage data unavailable"
         transitionHint(home, sequence {
             val event = UsageEvents.Event()
             while (events.getNextEvent(event)) {
                 if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) yield(event.packageName)
             }
-        })
+        }, short = end - start < OBSERVE_MS)
     } catch (_: RuntimeException) {
         "Usage data unavailable"
     }
@@ -54,18 +56,31 @@ private fun Context.transitionAfter(start: Long): String {
 internal class RecentsLog(private val app: Context) {
     private val prefs = app.getSharedPreferences("recents_diagnostics", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var probe: Job? = null
+    private class Observation(val start: Long, val line: String, var end: Long = start + OBSERVE_MS)
+    private var latest: Observation? = null
+    val retryEnabled = MutableStateFlow(prefs.getBoolean("retry_recents", false))
+
+    fun enableRetry(value: Boolean) {
+        prefs.edit { putBoolean("retry_recents", value) }
+        retryEnabled.value = value
+    }
+
+    private fun stopChecks() {
+        scope.coroutineContext.cancelChildren()
+        latest = null
+    }
+
     val enabled = MutableStateFlow(prefs.getBoolean("enabled", false))
     val entries = MutableStateFlow(prefs.getString("lines", null)?.lines().orEmpty())
 
     fun enable(value: Boolean) {
-        probe?.cancel()
+        stopChecks()
         prefs.edit { putBoolean("enabled", value) }
         enabled.value = value
     }
 
     fun clear() {
-        probe?.cancel()
+        stopChecks()
         prefs.edit { remove("lines") }
         entries.value = emptyList()
     }
@@ -74,23 +89,31 @@ internal class RecentsLog(private val app: Context) {
         if (!enabled.value) return
         val time = timestamp.format(Instant.now().atZone(ZoneId.systemDefault()))
         val updated = appendEntry(entries.value, "$time  $message")
+        save(updated)
+    }
+
+    private fun save(updated: List<String>) {
         entries.value = updated
         prefs.edit { putString("lines", updated.joinToString("\n")) }
     }
 
     fun result(source: String, start: Long, outcome: ActionResult) {
         if (!enabled.value) return
-        // A second toggle would make the first observation ambiguous.
-        if (probe?.isActive == true) {
-            probe?.cancel()
-            record("Previous check interrupted by another request")
-        }
+        // End the previous observation at this request, so its launcher resume
+        // cannot be credited to both. Keep both results on their original rows.
+        latest?.let { it.end = minOf(it.end, start) }
         record("$source · ${outcome.label}")
         if (outcome != ActionResult.Accepted) return
-        probe = scope.launch {
+        val check = Observation(start, entries.value.first())
+        latest = check
+        scope.launch {
             delay(OBSERVE_MS)
-            val hint = withContext(Dispatchers.IO) { app.transitionAfter(start) }
-            record("$source · $hint")
+            val end = check.end
+            val result = withContext(Dispatchers.IO) { app.transitionAfter(check.start, end) }
+            val current = entries.value
+            val index = current.indexOfFirst { it === check.line }
+            if (index >= 0) save(current.toMutableList().apply { set(index, "${check.line} · $result") })
+            if (latest === check) latest = null
         }
     }
 

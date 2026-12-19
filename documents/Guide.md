@@ -99,9 +99,19 @@ Use this when the **Recent apps** action fails to open Android’s app switcher.
 
 The log records local times, gesture classifications, menu and service events and Android’s replies. No app names, touch coordinates or screen contents are saved. Nothing is sent automatically.
 
-- **Android accepted** means Android accepted the request. A second automatic toggle could close the switcher, so Navi never sends one. If Android initially omits the action, Navi checks its availability once more after 120 ms.
-- With **Usage access**, the log also checks for activity resumes during the next 1.5 seconds. **Launcher resumed** is consistent with Recents opening. **Other transition** means something else resumed. **Possible miss** means no resume was observed. This can also happen on Home or when a launcher reuses the same activity.
-- Without Usage access the log still records input and Android’s reply. Turning off recording stops the diagnostic checks. Turning off the recent apps list only stops list lookups.
+- **Android accepted** means Android accepted the action. It can still fail to open the switcher. When Android initially omits the action, Navi checks availability again after 120 ms before sending anything.
+- With **Usage access**, each accepted request gets its own observation, ending after 1.5 seconds or at the next request, whichever comes first. The result appears on the original row. **Launcher resumed** is consistent with Recents opening. **Other transition** means something else resumed. **Possible miss** means no resume was observed during the full check. **Short check** means the next request arrived before the full interval elapsed and no resume was seen. Opening Home or reusing an activity can make the result misleading.
+- Without Usage access the log still records input and Android’s reply. Stopping recording cancels outstanding log updates. Turning off the recent apps list only stops list lookups.
+
+### Retry missed requests on the HOT 70
+
+On the Infinix HOT 70 (X6895) running Android 16, Navi waits 100 ms after the menu gives up focus before sending Recent apps. Direct gestures keep their usual timing.
+
+In **Diagnostics → Recents log**, turn on **Retry missed requests** to let Navi try once more after an accepted request appears to have had no effect. This switch starts off, works independently of recording and requires Usage access and the stock launcher. No new permission is requested.
+
+Navi checks up to two minutes of activity locally. It retries after about 0.85 seconds only if two checks identify the same recent foreground app and see no intervening app transition, user interaction event or lock. A new Navi touch, overlay removal or stale check cancels the retry. Navi skips recovery when the launcher is already in front or the activity history is inconclusive. No app names are saved. The log labels the second request **retry** when recording is on.
+
+Usage data can arrive late. If the switcher opens and immediately closes, turn off **Retry missed requests** and mark the attempt in the log. Leave recording on to investigate without further retries.
 
 ## Device controls
 

@@ -19,8 +19,9 @@ import androidx.compose.ui.unit.dp
 import dev.navi.R
 import dev.navi.actions.LOG_LIMIT
 import dev.navi.actions.RecentsLog
+import dev.navi.actions.supportsRecentsRecovery
 
-@Composable internal fun RecentsLogPage(log: RecentsLog, close: () -> Unit) {
+@Composable internal fun RecentsLogPage(log: RecentsLog, usageAllowed: Boolean, close: () -> Unit) {
     BackHandler(onBack = close)
     val enabled by log.enabled.collectAsState()
     val lines by log.entries.collectAsState()
@@ -47,7 +48,23 @@ import dev.navi.actions.RecentsLog
                             Modifier.padding(horizontal = GroupInset).padding(bottom = 14.dp),
                             style = MaterialTheme.typography.bodyMedium, color = quiet)
                     }
-                    Text("With Usage access, Navi checks whether the launcher resumed within 1.5 seconds. A possible miss is only a hint. Mark it here if Recents didn’t open.",
+                    if (supportsRecentsRecovery) {
+                        val retry by log.retryEnabled.collectAsState()
+                        Spacer(Modifier.height(12.dp))
+                        Group {
+                            Row(Modifier.fillMaxWidth().toggleable(retry, enabled = usageAllowed || retry,
+                                role = Role.Switch, onValueChange = log::enableRetry)
+                                .padding(horizontal = GroupInset, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Retry missed requests", Modifier.weight(1f))
+                                Switch(checked = retry, enabled = usageAllowed || retry, onCheckedChange = null)
+                            }
+                            Text(if (!usageAllowed) "Requires Usage access. No retries while access is off."
+                                else "With the stock launcher, check up to two minutes of activity locally. Retry once if the same app appears to stay in front. Works with recording off. Delayed data can cause an extra toggle.",
+                                Modifier.padding(horizontal = GroupInset).padding(bottom = 14.dp),
+                                style = MaterialTheme.typography.bodyMedium, color = quiet)
+                        }
+                    }
+                    Text("With Usage access, each log entry checks for a launcher transition for up to 1.5 seconds or until the next request. A possible miss is only a hint.",
                         Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
                     if (enabled) OutlinedButton(onClick = { log.record("User reported a miss") },
                         modifier = Modifier.fillMaxWidth()) { Text("Mark a missed attempt") }

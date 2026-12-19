@@ -56,7 +56,7 @@ import dev.navi.overlay.NaviButton
     val settings = state.settings
     var diagnostics by rememberSaveable { mutableStateOf(false) }
     if (diagnostics) {
-        RecentsLogPage(log) { diagnostics = false }
+        RecentsLogPage(log, usageAllowed) { diagnostics = false }
         return
     }
     if (editingMenu && settings != null) {

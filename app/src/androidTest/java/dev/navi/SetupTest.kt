@@ -36,6 +36,8 @@ class SetupTest {
         }
         try {
             open()
+            if (supportsRecentsRecovery && !app.hasUsageAccess())
+                rule.onNodeWithText("Retry missed requests").assertIsNotEnabled()
             rule.onNodeWithText("Record Recents attempts").assertIsOff().performClick()
             rule.onNodeWithText("Mark a missed attempt").performClick()
             rule.onNodeWithText("User reported a miss").assertExists()
@@ -43,9 +45,14 @@ class SetupTest {
             awaitNode(hasText("Record Recents attempts") and isOn())
             rule.onNodeWithText("Copy log").assertIsEnabled()
             if (!app.hasUsageAccess()) {
-                rule.runOnIdle { log.result("Menu tap", System.currentTimeMillis(), ActionResult.Accepted) }
-                rule.waitUntil(5000) { log.entries.value.firstOrNull()?.endsWith("No usage access") == true }
-                rule.runOnIdle { check(log.report().contains("Menu tap · Android accepted")) }
+                rule.runOnIdle {
+                    val start = System.currentTimeMillis()
+                    for (i in 3 downTo 1) log.result("Menu tap", start - i * 100, ActionResult.Accepted)
+                }
+                rule.waitUntil(5000) {
+                    log.entries.value.count { it.endsWith("Menu tap · Android accepted · No usage access") } == 3
+                }
+                rule.runOnIdle { check(!log.report().contains("interrupted")) }
             }
             rule.runOnIdle {
                 log.result("Double tap", System.currentTimeMillis(), ActionResult.Accepted)

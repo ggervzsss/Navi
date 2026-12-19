@@ -19,6 +19,10 @@ import dev.navi.accessEnabled
 import dev.navi.R
 import dev.navi.actions.NavigationDispatcher
 import dev.navi.actions.ActionResult
+import dev.navi.actions.supportsRecentsRecovery
+import dev.navi.actions.unchangedForeground
+import dev.navi.actions.recoverRecents
+import android.os.SystemClock
 import dev.navi.preferences.UserSettings
 import kotlinx.coroutines.*
 
@@ -138,7 +142,19 @@ class NavigationAccessibilityService : AccessibilityService() {
             start = System.currentTimeMillis()
         }
         log.result(source, start, result)
-        if (result != ActionResult.Accepted && result != ActionResult.Locked) {
+        if (result == ActionResult.Accepted && supportsRecentsRecovery && log.retryEnabled.value) {
+            val accepted = SystemClock.elapsedRealtime()
+            recoverRecents(
+                allowed = { log.retryEnabled.value && app.buttonVisible.value && unlocked() },
+                elapsed = { SystemClock.elapsedRealtime() - accepted },
+                foreground = { unchangedForeground(start) }
+            ) {
+                val now = System.currentTimeMillis()
+                if (now - start in 850L..1150L) {
+                    log.result("$source retry", now, dispatcher.retryRecents())
+                }
+            }
+        } else if (result != ActionResult.Accepted && result != ActionResult.Locked) {
             Toast.makeText(this@NavigationAccessibilityService,
                 "Couldn’t open Recent apps on this screen.", Toast.LENGTH_SHORT).show()
         }

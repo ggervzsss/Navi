@@ -13,6 +13,7 @@ import android.media.AudioManager
 import dev.navi.actions.Microphone
 import kotlinx.coroutines.Job
 import dev.navi.actions.RecentsLog
+import dev.navi.actions.supportsRecentsRecovery
 import dev.navi.actions.defaultMenuActions
 import dev.navi.actions.NaviAction
 import dev.navi.actions.MenuItem
@@ -329,8 +330,7 @@ internal class OverlayController(
                 checkingActions = requestRecents(source)
                 return
             }
-            // Let the focusable fan give up input, then dispatch on the next frame.
-            // Never toggle again just because the launcher was slow to appear.
+            // On the HOT 70, focus returns before the closing surface has settled.
             val anchor = button ?: return
             log.record("$source · waiting for focus")
             val request = Runnable {
@@ -339,7 +339,10 @@ internal class OverlayController(
             }
             pendingRecents = request
             dismissMenu(false) {
-                if (pendingRecents === request) anchor.postOnAnimation(request)
+                if (pendingRecents === request) {
+                    if (supportsRecentsRecovery) anchor.postDelayed(request, 100)
+                    else anchor.postOnAnimation(request)
+                }
             }
             return
         }

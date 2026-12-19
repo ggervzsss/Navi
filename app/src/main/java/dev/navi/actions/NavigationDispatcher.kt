@@ -29,6 +29,8 @@ internal class NavigationDispatcher(private val available: (Int) -> Boolean, pri
         return if (unlocked()) dispatch(NaviAction.Recents) else ActionResult.Locked
     }
 
+    fun retryRecents() = dispatch(NaviAction.Recents)
+
     private fun dispatch(action: NaviAction): ActionResult {
         val id = when (action) {
             NaviAction.Back -> AccessibilityService.GLOBAL_ACTION_BACK
