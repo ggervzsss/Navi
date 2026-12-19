@@ -10,7 +10,7 @@ Navi is an offline Android app for one-handed navigation. Tap the floating butto
 
 The animated splash marks **1.0.0**, when Navi entered regular personal use. The table dates are from December 2026. Version links open the checks for that milestone. All recorded times use Manila time (UTC+08:00).
 
-The original APKs from the first handoff through the initial recent apps review identified themselves as 0.2.0 (code 2). The version sequence was assigned retrospectively to the source. The newly signed 1.7.0 APK carries code 17.
+The original APKs from the first handoff through the initial recent apps review identified themselves as 0.2.0 (code 2). The version sequence was assigned retrospectively to the source. The [signed 1.7.0 update](verification/1.7.0.md#signed-170-update) carries code 17 and preserved both phone installations.
 
 | Version | Code | Date | What changed |
 | --- | ---: | --- | --- |
