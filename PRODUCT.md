@@ -1,0 +1,20 @@
+# Navi
+
+Navi puts common Android actions within thumb reach. A person using a large phone with one hand can go back, switch apps or change the volume without reaching for a system bar. The button works over ordinary unlocked apps. It can move to either edge, tuck into a tab or disappear until the user wants it again.
+
+## Interaction
+
+- **Learn locally.** The practice button in setup demonstrates the assigned gestures without navigating away. Android grants accessibility access after the user reviews the disclosure and enables the service.
+- **Choose the shortest path.** Tap for Back, double-tap for Android’s overview or hold for the menu. Each gesture can run a different built-in action. A user can tap a menu item or slide to it and lift.
+- **Keep app lists independent.** Direct shortcuts share 12 spots with actions. The Apps panel holds a separately ordered list. The optional recent apps list uses the opposite edge and leaves the saved layout alone.
+- **Keep control of the device.** Pausing hides the overlay while preserving the service setting. A disabled service stays disabled. The tile can help recover a disconnected service.
+
+## Data and permissions
+
+Navi stores preferences locally and has no internet permission. The [accessibility service](app/src/main/res/xml/service.xml) cannot read window content. Android handles screenshots. Microphone mute is device-wide and may outlast a call. Navi does not record audio.
+
+Direct brightness control needs Modify system settings. The optional recent apps list checks the last 24 hours locally with Usage Access and saves no usage history. One-tap recovery uses a separate, optional ADB grant. The [guide](documents/Guide.md) explains how to use these features and their fallbacks.
+
+## Project references
+
+The [original requirements, version 3](documents/Navi-PRD-v3.docx) describe the initial scope. See the [design guide](DESIGN.md) for today's interface and the [changelog](documents/Navi-Changelog.docx) for how it evolved.
