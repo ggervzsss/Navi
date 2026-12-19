@@ -10,8 +10,8 @@ android {
         applicationId = "app.navi.android"
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.8.0"
+        versionCode = 19
+        versionName = "1.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val signingDir = file(System.getProperty("user.home")).resolve(".config/navi")

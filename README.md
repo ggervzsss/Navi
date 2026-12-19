@@ -1,4 +1,4 @@
-# Navi 1.8.0
+# Navi 1.9.0
 
 Navi is an offline Android app for one-handed navigation. Tap the floating button to go back, double-tap for Recent apps or hold for controls. Change each gesture in setup. Drag the button to either edge or tuck it away until you need it.
 
@@ -6,7 +6,7 @@ Navi is an offline Android app for one-handed navigation. Tap the floating butto
 
 ## Version history
 
-**1.8.0 (18)** lets you turn off Navi’s accessibility service and floating button together from [Quick Settings](documents/Guide.md#quick-settings-and-recovery). With the optional ADB grant, tap again to restore both. Setup still lets you hide just the button.
+**1.9.0 (19)** waits for the menu to release focus before requesting Android’s Recent apps. The optional [Recents log](documents/Guide.md#recents-log) helps diagnose missed gestures and menu selections on the phone.
 
 The animated splash marks **1.0.0**, when Navi entered regular personal use. The table dates are from December 2026. Version links open the checks for that milestone. All recorded times use Manila time (UTC+08:00).
 
@@ -14,6 +14,7 @@ The original APKs from the first handoff through the initial recent apps review 
 
 | Version | Code | Date | What changed |
 | --- | ---: | --- | --- |
+| [1.9.0](verification/1.9.0.md) | 19 | 19 Dec | Handle Recents during focus changes and add an optional local diagnostic log. |
 | [1.8.0](verification/1.8.0.md) | 18 | 19 Dec | Turn accessibility and the floating button off and back on from the tile. |
 | [1.7.0](verification/1.7.0.md) | 17 | 19 Dec | Switch to a recent app from the opposite edge without using a menu spot. |
 | [1.6.0](verification/1.6.0.md) | 16 | 17 Dec | Add an optional device-wide microphone toggle with a mute indicator. |

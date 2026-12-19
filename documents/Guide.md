@@ -86,9 +86,24 @@ To launch an app in one step from the open menu, go to **Customize menu → App 
 
 For the optional **Show recent apps** list, open **Menu** in setup and turn on **Show recent apps**. Choose **Open usage access**, allow **Navi** (or **Navi Debug**) in Android Settings and return to setup. Open the fan to see up to five recently used apps along the opposite edge, newest first. Tap a row or slide from the button and release on a row. This list uses no menu spots and leaves the Apps panel, saved shortcuts and double-tap action unchanged.
 
-Navi checks the last 24 hours of app activity locally when opening the menu. It skips the current app, Navi, the home launcher and unavailable apps. The list can be shorter on small screens. Without access, eligible apps or enough space, only the controls appear. Navi doesn’t save usage history. Turning off **Show recent apps** stops the lookups. You can also revoke **Usage access** in Android Settings.
+Navi checks the last 24 hours of app activity locally when opening the menu. It skips the current app, Navi, the home launcher and unavailable apps. The list can be shorter on small screens. Without access, eligible apps or enough space, only the controls appear. Navi doesn’t save usage history. Turning off **Show recent apps** stops those 24-hour lookups. You can also revoke **Usage access** in Android Settings.
 
-### Device controls
+### Recents log
+
+Use this when the **Recent apps** action fails to open Android’s app switcher. It works separately from the list of recently used apps in the menu.
+
+1. Check **Gestures** in Navi to see which action each gesture runs. Use the live floating button for testing. The practice button only previews assignments.
+2. Open **Diagnostics → Recents log** and turn on **Record Recents attempts**. Recording starts off and stays on until you turn it off.
+3. Try the gesture or choose **Recent apps** by tapping or sliding in the menu. If nothing happens, wait two seconds, reopen the log and tap **Mark a missed attempt**. This adds a timestamp for your observation.
+4. Use **Copy log** to put the newest 100 events, Navi version, phone model and Android version on the clipboard. Review the text before sharing it. Stop recording when finished. **Clear** removes the saved events from Navi without changing the recording switch.
+
+The log records local times, gesture classifications, menu and service events and Android’s replies. No app names, touch coordinates or screen contents are saved. Nothing is sent automatically.
+
+- **Android accepted** means Android accepted the request. A second automatic toggle could close the switcher, so Navi never sends one. If Android initially omits the action, Navi checks its availability once more after 120 ms.
+- With **Usage access**, the log also checks for activity resumes during the next 1.5 seconds. **Launcher resumed** is consistent with Recents opening. **Other transition** means something else resumed. **Possible miss** means no resume was observed. This can also happen on Home or when a launcher reuses the same activity.
+- Without Usage access the log still records input and Android’s reply. Turning off recording stops the diagnostic checks. Turning off the recent apps list only stops list lookups.
+
+## Device controls
 
 - **Microphone** is off by default. In **Customize menu → Actions**, check **Microphone** and tap **Save**. During a call, tap the mic in the floating menu or slide to it and lift. A crossed-out mic and a small red light on the collapsed button mean Android reports the device microphone muted. Tap the crossed-out mic to unmute. Navi leaves incoming audio and volume alone.
 - This mute affects **all apps** and may remain on after the call. Unmute before hiding the control. The calling app’s own mute, Android’s microphone privacy switch and headset controls can work independently. If Android declines the change or the other person can still hear you, use the call’s own mute button. Navi uses its existing audio settings permission and never captures audio.

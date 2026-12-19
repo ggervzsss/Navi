@@ -18,6 +18,7 @@ import dev.navi.NaviApp
 import dev.navi.accessEnabled
 import dev.navi.R
 import dev.navi.actions.NavigationDispatcher
+import dev.navi.actions.ActionResult
 import dev.navi.preferences.UserSettings
 import kotlinx.coroutines.*
 
@@ -38,6 +39,7 @@ class NavigationAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        app.recentsLog.record("Service connected")
         if (scope != null) {
             clearOverlay()
             reconcile()
@@ -127,6 +129,21 @@ class NavigationAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun requestRecents(source: String) = scope?.launch {
+        val log = app.recentsLog
+        var start = System.currentTimeMillis()
+        val result = dispatcher.recents(::unlocked) {
+            log.record("$source · unavailable, checking again")
+            delay(120)
+            start = System.currentTimeMillis()
+        }
+        log.result(source, start, result)
+        if (result != ActionResult.Accepted && result != ActionResult.Locked) {
+            Toast.makeText(this@NavigationAccessibilityService,
+                "Couldn’t open Recent apps on this screen.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun createController(): OverlayController {
         val windowContext = if (Build.VERSION.SDK_INT >= 31) {
             val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
@@ -134,13 +151,14 @@ class NavigationAccessibilityService : AccessibilityService() {
         } else this
         val context = ContextThemeWrapper(windowContext, R.style.NaviTheme)
         return OverlayController(
-            context, windowContext.getSystemService(WindowManager::class.java), app.launcher,
+            context, windowContext.getSystemService(WindowManager::class.java), app.launcher, app.recentsLog,
             { command ->
                 if (unlocked() && !dispatcher.run(command)) {
                     val label = command.label
                     Toast.makeText(this, "$label is unavailable on this screen.", Toast.LENGTH_SHORT).show()
                 }
             },
+            ::requestRecents,
             { position -> scope?.launch { app.settings.move(position) } },
             { scope?.launch { app.settings.show(false) } },
             { visible -> app.buttonVisible.value = visible }
@@ -159,6 +177,7 @@ class NavigationAccessibilityService : AccessibilityService() {
     override fun onDestroy() { disconnect(); super.onDestroy() }
 
     private fun disconnect() {
+        if (scope != null) app.recentsLog.record("Service disconnected")
         if (receiverRegistered) unregisterReceiver(systemChanges)
         receiverRegistered = false
         scope?.cancel()

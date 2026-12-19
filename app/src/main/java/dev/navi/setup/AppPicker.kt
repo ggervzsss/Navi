@@ -157,7 +157,7 @@ import kotlinx.coroutines.launch
     else Box(modifier.size(size).clip(RoundedCornerShape(size * .28f)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)))
 }
 
-@Composable private fun ToolButton(icon: Int, label: String, enabled: Boolean, action: () -> Unit) {
+@Composable internal fun ToolButton(icon: Int, label: String, enabled: Boolean, action: () -> Unit) {
     IconButton(onClick = action, enabled = enabled) {
         Icon(painterResource(icon), label, Modifier.size(21.dp))
     }

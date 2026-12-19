@@ -68,7 +68,7 @@ class SetupActivity : ComponentActivity() {
             NaviTheme {
                 if (picker) AppPicker(state.settings?.apps.orEmpty(), model.launcher, onDone = { picker = false }, toggle = model::toggle, reorder = model::reorder)
                 else key(tileRequest) {
-                    SetupScreen(state, model::show, model::reduceMotion, model::assign, model::setMenu, model.launcher, onAgree = {
+                    SetupScreen(state, (application as NaviApp).recentsLog, model::show, model::reduceMotion, model::assign, model::setMenu, model.launcher, onAgree = {
                         lifecycleScope.launch {
                             model.consent()
                             if (!state.enabled) openSettings()

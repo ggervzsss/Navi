@@ -13,7 +13,7 @@ Navi puts common Android actions within thumb reach. A person using a large phon
 
 Navi stores preferences locally and has no internet permission. The [accessibility service](app/src/main/res/xml/service.xml) cannot read window content. Android handles screenshots. Microphone mute is device-wide and may outlast a call. Navi does not record audio.
 
-Direct brightness control needs Modify system settings. The optional recent apps list checks the last 24 hours locally with Usage Access and saves no usage history. One-tap restoration uses a separate, optional ADB grant. The [guide](documents/Guide.md) explains how to use these features and their fallbacks.
+Direct brightness control needs Modify system settings. The optional recent apps list checks the last 24 hours locally with Usage Access and saves no usage history. The optional [Recents log](documents/Guide.md#recents-log) keeps 100 local events and, with Usage access, checks for a launcher transition after a request. It stores no app names or screen content. One-tap restoration uses a separate, optional ADB grant. The [guide](documents/Guide.md) explains how to use these features and their fallbacks.
 
 ## Project references
 

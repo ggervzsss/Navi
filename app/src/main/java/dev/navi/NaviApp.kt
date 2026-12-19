@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 
 class NaviApp : Application() {
     val settings by lazy { SettingsRepository(this) }
+    internal val recentsLog by lazy { dev.navi.actions.RecentsLog(this) }
     private val lazyLauncher = lazy { dev.navi.actions.AppLauncher(this) }
     val launcher by lazyLauncher
     internal val retryOverlay = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

@@ -47,7 +47,7 @@ private const val SCRUB_ALPHA = .28f
 internal class FanMenu(
     context: Context, private val anchor: NaviButton, private val right: Boolean, actions: List<MenuItem>, positions: Map<MenuItem, Int>,
     private val launcher: AppLauncher, private val showRecents: Boolean, private val chooseRecent: (AppShortcut) -> Unit,
-    private val choose: (MenuItem) -> Unit, private val close: () -> Unit
+    private val choose: (MenuItem, Boolean) -> Unit, private val close: () -> Unit
 ) : FrameLayout(context) {
     var positions = positions
         set(value) {
@@ -195,7 +195,7 @@ internal class FanMenu(
                 }
                 background = disc
                 isFocusable = true
-                setOnClickListener { choose(action) }
+                setOnClickListener { choose(action, false) }
                 setOnFocusChangeListener { _, focused ->
                     if (!isInTouchMode) highlight(if (focused) action else null)
                 }
@@ -571,12 +571,12 @@ internal class FanMenu(
         if (active != null) {
             // A scrub that changed the level is complete. One that did not still opens the full panel.
             val action = active.action
-            if (active.changed) close() else choose(action)
+            if (active.changed) close() else choose(action, true)
             return
         }
         if (moved) recents?.selection?.let { return chooseRecent(it) }
         val action = selected
-        if (action != null && moved) choose(action) else if (moved) close()
+        if (action != null && moved) choose(action, true) else if (moved) close()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

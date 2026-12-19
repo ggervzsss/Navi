@@ -25,6 +25,46 @@ class SetupTest {
     private fun awaitNode(matcher: SemanticsMatcher) =
         rule.waitUntil(10_000) { rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 
+    @Test fun recentsLogIsOptionalAndClearCancelsThePendingCheck() {
+        val app = rule.activity.application as NaviApp
+        val log = app.recentsLog
+        val original = runBlocking { app.settings.settings.first() }
+        check(!log.enabled.value && log.entries.value.isEmpty())
+        fun open() {
+            rule.onNodeWithText("Recents log").performScrollTo().performClick()
+            awaitNode(hasText("Record Recents attempts"))
+        }
+        try {
+            open()
+            rule.onNodeWithText("Record Recents attempts").assertIsOff().performClick()
+            rule.onNodeWithText("Mark a missed attempt").performClick()
+            rule.onNodeWithText("User reported a miss").assertExists()
+            rule.activityRule.scenario.recreate()
+            awaitNode(hasText("Record Recents attempts") and isOn())
+            rule.onNodeWithText("Copy log").assertIsEnabled()
+            if (!app.hasUsageAccess()) {
+                rule.runOnIdle { log.result("Menu tap", System.currentTimeMillis(), ActionResult.Accepted) }
+                rule.waitUntil(5000) { log.entries.value.firstOrNull()?.endsWith("No usage access") == true }
+                rule.runOnIdle { check(log.report().contains("Menu tap · Android accepted")) }
+            }
+            rule.runOnIdle {
+                log.result("Double tap", System.currentTimeMillis(), ActionResult.Accepted)
+            }
+            rule.onNodeWithText("Clear").performClick()
+            rule.onNodeWithText("No events yet").assertExists()
+            rule.onNodeWithText("Copy log").assertIsNotEnabled()
+            Thread.sleep(1800)
+            rule.onNodeWithText("No events yet").assertExists()
+            rule.onNodeWithText("Record Recents attempts").performClick()
+            rule.runOnIdle { log.record("Disabled") }
+            rule.onNodeWithText("No events yet").assertExists()
+            rule.onNodeWithContentDescription("Back to setup").performClick()
+            assertEquals(original, runBlocking { app.settings.settings.first() })
+        } finally {
+            rule.runOnIdle { log.enable(false); log.clear() }
+        }
+    }
+
     @Test fun recentAppsCanBeDeclinedOrToggledWithoutChangingTheMenu() {
         val repo = (rule.activity.application as NaviApp).settings
         val original = runBlocking { repo.settings.first() }

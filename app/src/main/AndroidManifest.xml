@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
-    <!-- Optional, for the recent apps list only. Requires user-granted Usage Access. -->
+    <!-- Optional, for the recent apps list and opt-in Recents diagnostics. Requires user-granted Usage Access. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <queries>
         <intent>

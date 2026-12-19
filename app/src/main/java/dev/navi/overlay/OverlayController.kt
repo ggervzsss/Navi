@@ -11,6 +11,8 @@ import android.graphics.Point
 import android.os.Build
 import android.media.AudioManager
 import dev.navi.actions.Microphone
+import kotlinx.coroutines.Job
+import dev.navi.actions.RecentsLog
 import dev.navi.actions.defaultMenuActions
 import dev.navi.actions.NaviAction
 import dev.navi.actions.MenuItem
@@ -42,7 +44,9 @@ internal class OverlayController(
     private val context: Context,
     private val wm: WindowManager,
     private val launcher: AppLauncher,
+    private val log: RecentsLog,
     private val navigate: (NaviAction) -> Unit,
+    private val requestRecents: (String) -> Job?,
     private val save: (Position) -> Unit,
     private val hide: () -> Unit,
     private val reportVisibility: (Boolean) -> Unit
@@ -158,8 +162,14 @@ internal class OverlayController(
             return
         }
         val view = NaviButton(context, { gesture ->
-            button?.let { selectAction(it.gestures.getValue(gesture)) }
+            button?.let {
+                val action = it.gestures.getValue(gesture)
+                if (action != NaviAction.Recents && action != NaviAction.OpenMenu)
+                    log.record("${gesture.label} · other assignment")
+                selectAction(action, gesture.label)
+            }
         }, startMove = {
+            cancelRecents()
             button?.removeCallbacks(relax)
             boost(true)
             downX = buttonParams.x
@@ -175,6 +185,7 @@ internal class OverlayController(
             moveButtonTo((downX + dx.roundToInt()).coerceIn(bounds.minX, bounds.maxX),
                 (downY + dy.roundToInt()).coerceIn(bounds.minY, bounds.maxY), bounds, defer = true)
         }, finishMove = { commit ->
+            log.record(if (commit) "Drag" else "Drag cancelled")
             val bounds = dragBounds
             dragBounds = null
             val velocity = if (commit) button?.releaseVelocityX ?: 0f else 0f
@@ -273,6 +284,7 @@ internal class OverlayController(
         menu.enter(anchor.motionAllowed)
         wm.addView(menu, params(-1, -1, true).apply { title = "Navi controls" })
         fan = menu
+        log.record("Menu opened")
         anchor.engaged = true
         // The fan is not attached until the next frame, so the button gives the haptic.
         anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -280,7 +292,9 @@ internal class OverlayController(
     }
 
     private fun newFan(anchor: NaviButton) = FanMenu(context.withAppTheme(), anchor, position.right, menuActions, menuLayout,
-        launcher, showRecents, ::launchRecent, ::selectAction) {
+        launcher, showRecents, ::launchRecent, { action, slide ->
+            selectAction(action, if (slide) "Menu slide" else "Menu tap")
+        }) {
         dismissMenu(true, animate = true)
     }
 
@@ -291,7 +305,44 @@ internal class OverlayController(
         }
     }
 
-    private fun selectAction(action: MenuItem) {
+    private var pendingRecents: Runnable? = null
+    private var checkingActions: Job? = null
+
+    private fun cancelRecents() {
+        if (checkingActions?.isActive == true) {
+            checkingActions?.cancel()
+            log.record("Recents check cancelled · new input or overlay removed")
+        }
+        checkingActions = null
+        pendingRecents?.let {
+            button?.removeCallbacks(it)
+            log.record("Recents cancelled · controls changed")
+        }
+        pendingRecents = null
+    }
+
+    private fun selectAction(action: MenuItem, source: String) {
+        cancelRecents()
+        if (action == NaviAction.Recents) {
+            if (fan == null) {
+                dismissMenu(false)
+                checkingActions = requestRecents(source)
+                return
+            }
+            // Let the focusable fan give up input, then dispatch on the next frame.
+            // Never toggle again just because the launcher was slow to appear.
+            val anchor = button ?: return
+            log.record("$source · waiting for focus")
+            val request = Runnable {
+                pendingRecents = null
+                if (button === anchor && fan == null && panel == null) checkingActions = requestRecents(source)
+            }
+            pendingRecents = request
+            dismissMenu(false) {
+                if (pendingRecents === request) anchor.postOnAnimation(request)
+            }
+            return
+        }
         if (action is AppShortcut) {
             dismissMenu(false)
             launcher.launch(action, "Customize menu")?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
@@ -387,6 +438,7 @@ internal class OverlayController(
      */
     private fun dismissMenu(restoreFocus: Boolean, animate: Boolean = false, whenInputReturns: (() -> Unit)? = null) {
         val open: View? = fan ?: panel
+        if (fan != null && restoreFocus) log.record("Menu dismissed")
         if (fan != null && panel != null) panel?.let { wm.removeViewImmediate(it) }
         fan = null
         panel = null
@@ -444,6 +496,7 @@ internal class OverlayController(
     }
 
     fun remove() {
+        cancelRecents()
         dismissMenu(false)
         finishClosing()
         settle?.cancel()

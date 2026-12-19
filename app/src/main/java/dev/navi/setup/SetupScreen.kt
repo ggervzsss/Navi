@@ -33,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.navi.R
 import dev.navi.ButtonState
 import androidx.compose.ui.res.stringResource
+import dev.navi.actions.RecentsLog
 import dev.navi.actions.AppLauncher
 import dev.navi.actions.AppShortcut
 import dev.navi.actions.MenuItem
@@ -43,7 +44,7 @@ import dev.navi.actions.defaultMenuActions
 import dev.navi.actions.defaultGestures
 import dev.navi.overlay.NaviButton
 
-@Composable internal fun SetupScreen(state: SetupState, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<MenuItem>, Map<MenuItem, Int>) -> Unit, launcher: AppLauncher, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onTheme: (Boolean) -> Unit,
+@Composable internal fun SetupScreen(state: SetupState, log: RecentsLog, onShow: (Boolean) -> Unit, onReduceMotion: (Boolean) -> Unit, onAssign: (Gesture, NaviAction) -> Unit, onMenu: (List<MenuItem>, Map<MenuItem, Int>) -> Unit, launcher: AppLauncher, onAgree: () -> Unit, onSettings: () -> Unit, onAddTile: () -> Unit, onRetry: () -> Unit, onChooseApps: () -> Unit, onClose: () -> Unit, onTheme: (Boolean) -> Unit,
     usageAllowed: Boolean, onUsageAccess: () -> Unit, onRecents: (Boolean) -> Unit,
     onLogoPlaced: (Rect) -> Unit = {}, showLogo: Boolean = true) {
     var disclosure by rememberSaveable { mutableStateOf(false) }
@@ -53,6 +54,11 @@ import dev.navi.overlay.NaviButton
     // Setup keeps its place while the menu editor is open.
     val scroll = rememberScrollState()
     val settings = state.settings
+    var diagnostics by rememberSaveable { mutableStateOf(false) }
+    if (diagnostics) {
+        RecentsLogPage(log) { diagnostics = false }
+        return
+    }
     if (editingMenu && settings != null) {
         BackHandler { editingMenu = false }
         MenuEditorPage(settings.menuActions, settings.menuLayout, settings.position.right, launcher,
@@ -122,6 +128,12 @@ import dev.navi.overlay.NaviButton
                         SettingRow("Manage accessibility access", onClick = onSettings)
                     }
                 }
+
+                SectionHeading("Diagnostics")
+                Group {
+                    SettingRow("Recents log", if (log.enabled.collectAsState().value) "Recording" else "Off",
+                        R.drawable.recents) { diagnostics = true }
+                }
             }
         }
     }
@@ -151,7 +163,7 @@ import dev.navi.overlay.NaviButton
     }
     if (disclosure) AlertDialog(
         onDismissRequest = { disclosure = false }, title = { Text("Allow accessibility access?") },
-        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening notifications, Quick Settings and Android’s power menu, and locking the screen. It handles touches on its own controls. It does not read screen content or record touches in other apps. The optional recent apps list uses separate Android usage access. Navi never shares your app history.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
+        text = { Text("Navi uses Android’s accessibility service to place a movable button over apps and run the actions you choose, including navigation, screenshots, opening notifications, Quick Settings and Android’s power menu, and locking the screen. It handles touches on its own controls. It does not read screen content or record touches in other apps. The optional recent apps list and Recents log can use separate Android usage access. Navi never shares your app history.\n\nYou can turn off Navi in Android Accessibility settings at any time.") },
         confirmButton = { TextButton(onClick = { disclosure = false; onAgree() }) { Text("Agree and continue") } },
         dismissButton = { TextButton(onClick = { disclosure = false }) { Text("Cancel") } }
     )
